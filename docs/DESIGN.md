@@ -101,6 +101,8 @@ the program-upload dialect: cmd `02` start + cmd `03` data, CRC32, LZSS and RGB4
 pixels. If CoolLEDX-style text doesn't show, that dialect is the next thing to
 implement.
 
+**Confirmed working on the iLedHat (2026-12-16)** with the approach below.
+
 **Result:** CoolLEDX-style text showed nothing on the iLedHat. So the app now also
 speaks the **iLed dialect**, and picks it automatically for any cap whose name starts
 with `iLed`. You can override this under Advanced → Protocol. In the iLed dialect:

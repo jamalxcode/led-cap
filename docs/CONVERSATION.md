@@ -49,6 +49,7 @@ code plus separate iOS and Google Play QR codes.
     really speaks the iLed dialect: it replied to device info and to the start packet.
     The 95 KB scroll animation was too big. The app now uploads the text once as a
     wide picture and lets the cap do the scrolling, which is 1–15 KB.
+11. **"Yes, it works."** Confirmed on the iLedHat: the text shows and scrolls.
 
 ## Key decisions and why
 
@@ -61,6 +62,6 @@ code plus separate iOS and Google Play QR codes.
 
 ## Open questions at the time of writing
 
-- The hat advertises as `iLedHat` (colour mode 3). It still has to be confirmed
-  whether it accepts CoolLEDX-style text, or needs the iLedClock program-upload dialect. See
+- Resolved: the `iLedHat` needs the iLed program-upload dialect, with the effect set in
+  the graffiti item's mode byte. CoolLEDX-style text does nothing on it. See
   [DESIGN.md → Unknowns](DESIGN.md#unknowns).
