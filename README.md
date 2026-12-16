@@ -9,7 +9,7 @@ own computer.
 
 ## Install
 
-You need Go 1.24 or newer.
+You need Go 1.26 or newer.
 
 ```bash
 go install github.com/jamalxcode/led-cap/cmd/ledcap@latest
