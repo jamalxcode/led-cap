@@ -2,14 +2,38 @@
 
 For **macOS** and **Android**.
 
-A native macOS app, written in Go, that controls the full-colour LED display cap that
-ships with the **CoolLED1248** phone app. Your text goes from your Mac straight to the
-cap over Bluetooth. The app has no network code at all: no web page, no web server, no
-cloud.
+Native apps, written in Go, that control the full-colour LED display cap that ships
+with the **CoolLED1248** phone app. Your text goes from your Mac or Android phone
+straight to the cap over Bluetooth. No web page, no web server, no cloud: the Mac app
+has no network code, and the Android app has no Internet permission.
 
 ![The app: a connection panel, a message box with a live LED preview, colour, effect, and display controls](docs/screenshot.jpg)
 
-## Build and install
+## Download
+
+| | |
+|---|---|
+| **Android** (12 or newer) | [LEDCap.apk](https://github.com/jamalxcode/led-cap/releases/latest/download/LEDCap.apk) |
+| **Mac** (Apple Silicon) | [LEDCap-mac.zip](https://github.com/jamalxcode/led-cap/releases/latest/download/LEDCap-mac.zip) |
+
+All versions are on the [Releases](https://github.com/jamalxcode/led-cap/releases) page.
+
+**Android:** open the APK on your phone. Android asks you to allow installing
+apps from your browser or file manager the first time.
+
+**Mac:** unzip and move **LED Cap** to Applications. The app isn't notarized by
+Apple, so the first time you open it macOS blocks it. To open it anyway, go to
+System Settings → Privacy & Security, scroll down and click **Open Anyway**.
+Or run this once in Terminal:
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/LED Cap.app"
+```
+
+Allow Bluetooth when asked. Close the CoolLED1248 app on your phone first, so the
+cap is free to connect.
+
+## Build from source (Mac)
 
 You need Go 1.26 or newer and the Xcode command-line tools (`xcode-select --install`).
 
