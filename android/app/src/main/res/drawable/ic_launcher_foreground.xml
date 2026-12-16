@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A cap with a small LED panel -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#2A2F3A" android:pathData="M28,62 C28,40 40,30 54,30 C68,30 80,40 80,62 Z" />
+    <path android:fillColor="#2A2F3A" android:pathData="M24,62 L92,62 C92,68 86,70 80,70 L24,70 Z" />
+    <path android:fillColor="#000000" android:pathData="M38,44 L70,44 L70,56 L38,56 Z" />
+    <path android:fillColor="#FF3B30" android:pathData="M41,47 h3 v3 h-3 z M47,47 h3 v3 h-3 z M41,51 h3 v3 h-3 z" />
+    <path android:fillColor="#FFD60A" android:pathData="M53,47 h3 v3 h-3 z M53,51 h3 v3 h-3 z" />
+    <path android:fillColor="#30D158" android:pathData="M59,47 h3 v3 h-3 z M65,51 h3 v3 h-3 z" />
+    <path android:fillColor="#0A84FF" android:pathData="M59,51 h3 v3 h-3 z M65,47 h3 v3 h-3 z" />
+</vector>

@@ -163,12 +163,7 @@ func (u *ui) build() {
 	speed.SetValue(u.prefs.FloatWithFallback("speed", 128))
 	speed.OnChangeEnded = func(v float64) {
 		u.prefs.SetFloat("speed", v)
-		u.do(func(c *ble.Cap) error {
-			if c.Dialect == ble.DialectILed {
-				return nil // iLed caps get the speed baked into the animation on the next Send
-			}
-			return c.Write(protocol.Speed(byte(v)), false)
-		})
+		u.do(func(c *ble.Cap) error { return c.Speed(byte(v)) }) // iLed caps take it with the next Send
 	}
 	onBtn := widget.NewButton("Screen on", func() { u.do(func(c *ble.Cap) error { return c.Power(true) }) })
 	offBtn := widget.NewButton("Screen off", func() { u.do(func(c *ble.Cap) error { return c.Power(false) }) })
@@ -438,17 +433,7 @@ func (u *ui) send() {
 		prog := func(i, total int) {
 			fyne.Do(func() { u.progress.SetValue(float64(i) / float64(total)) })
 		}
-		var err error
-		if c.Dialect == ble.DialectILed {
-			// full colour: the text is one picture; the cap does the effect
-			pic := f
-			if mode == protocol.ModeStatic {
-				pic = f.Crop((f.W-w)/2, w)
-			}
-			err = c.SendPicture([]protocol.Frame444{pic}, []int{0}, mode, byte(u.speed.Value), prog)
-		} else {
-			err = c.SendText(n, protocol.GridFrom444(f), mode, w, byte(u.speed.Value), prog)
-		}
+		err := c.SendFrame(f, n, mode, w, byte(u.speed.Value), prog)
 		if err != nil {
 			u.addLog("send failed: " + err.Error())
 			fyne.Do(func() {

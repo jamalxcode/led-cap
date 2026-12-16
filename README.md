@@ -1,5 +1,7 @@
 # LED Cap
 
+For **macOS** and **Android**.
+
 A native macOS app, written in Go, that controls the full-colour LED display cap that
 ships with the **CoolLED1248** phone app. Your text goes from your Mac straight to the
 cap over Bluetooth. The app has no network code at all: no web page, no web server, no
@@ -24,7 +26,38 @@ The first time you press **Connect cap**, macOS asks whether LED Cap may use
 Bluetooth. Click Allow. You can change this later in System Settings → Privacy &
 Security → Bluetooth.
 
-## Use
+## Android
+
+![The Android app: message with colour emoji, LED preview](docs/android.png)
+
+The Android app uses the same Go core, compiled with `gomobile`. A small Java shell
+does phone Bluetooth and draws text with Android's own fonts, so emoji and every
+script work. The app has **no Internet permission**, so Android itself keeps it
+offline.
+
+It needs Android 12 or newer. Build it with:
+
+```bash
+scripts/build-android.sh
+```
+
+This writes `dist/LEDCap.apk`. To install it, either:
+
+- copy it to the phone and open it (allow "install unknown apps" for your file
+  manager), or
+- run `adb install dist/LEDCap.apk` with the phone connected.
+
+The build needs Go, gomobile, JDK 17, the Android SDK (platform 35) and NDK, and
+Gradle. The script finds them in the usual Homebrew and Android Studio places.
+
+On the phone:
+
+- **Connect cap** asks for the "Nearby devices" permission once.
+- Everything else works as on the Mac: message, colour, effect, pictures, GIFs,
+  brightness, speed, saved messages and the Bluetooth log.
+- You can also **share** a picture from your gallery to LED Cap.
+
+## Use (Mac)
 
 1. Switch the cap on and **fully close the CoolLED1248 phone app**. The cap accepts
    only one Bluetooth connection at a time.
@@ -63,7 +96,11 @@ and you can change it there.
 | `cmd/ledcap/` | The macOS app (Fyne GUI). |
 | `protocol/` | Both dialects: CoolLEDX (text, 1-bit planes) and iLed (RGB444 programs, LZSS, CRC32). Unit-tested against reference output. |
 | `render/` | Text → pixels (Go Bold font, or macOS CoreText for emoji and other scripts); pictures and GIFs → scaled frames. |
-| `ble/` | Bluetooth LE scan and connect, using `tinygo.org/x/bluetooth` (CoreBluetooth). |
+| `session/` | The conversation with a cap: reply framing, uploads with acks, both dialects. Shared by Mac and Android; tested against a simulated cap. |
+| `ble/` | Mac Bluetooth: scan and connect, using `tinygo.org/x/bluetooth` (CoreBluetooth). |
+| `mobile/` | Go API for the Android app (`gomobile bind`). |
+| `android/` | Android app (Java, no extra libraries): Bluetooth, screen, text drawing. |
+| `scripts/build-android.sh` | Builds `dist/LEDCap.apk`. |
 | `scripts/build-mac-app.sh` | Builds and signs `LED Cap.app`, with the Bluetooth usage description macOS requires. |
 | `docs/` | Design notes and the conversation this project came from. |
 

@@ -122,11 +122,7 @@ func SystemText(s string, o Options) (protocol.Frame444, error) {
 	C.ct_draw(cs, C.double(size), bold, cr, C.int(len(runs)),
 		(*C.uchar)(unsafe.Pointer(&buf[0])), C.int(w), C.int(o.Height), C.double(x), C.double(baseline))
 
-	f := protocol.Frame444{W: w, H: o.Height, Px: make([]protocol.RGB, w*o.Height)}
-	for i := range f.Px {
-		f.Px[i] = crisp(buf[i*4], buf[i*4+1], buf[i*4+2])
-	}
-	return f, nil
+	return FrameFromRGBA(buf, w, o.Height), nil
 }
 
 func b2f(b bool) float64 {
@@ -165,29 +161,4 @@ func colorRuns(s, name string) ([]colorRun, error) {
 		runs = append(runs, colorRun{0, 0, col})
 	}
 	return runs, nil
-}
-
-// crisp sharpens anti-aliased edges: faint pixels go dark, pixels in the text's own
-// pure colour snap to full brightness, and emoji shading is kept.
-func crisp(r, g, b uint8) protocol.RGB {
-	m := max(r, g, b)
-	if m < 96 {
-		return protocol.RGB{}
-	}
-	pure := true
-	for _, v := range [3]uint8{r, g, b} {
-		if int(v)*4 > int(m) && int(v)*4 < int(m)*3 {
-			pure = false
-		}
-	}
-	if !pure {
-		return protocol.RGB{r, g, b}
-	}
-	var out protocol.RGB
-	for i, v := range [3]uint8{r, g, b} {
-		if int(v)*2 > int(m) {
-			out[i] = 255
-		}
-	}
-	return out
 }

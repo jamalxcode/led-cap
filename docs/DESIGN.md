@@ -161,6 +161,31 @@ Both confirmed working on the iLedHat (2026-12-16).
   - On iLed caps, all text is now sent as a full-colour picture, so plain text and
     emoji go the same way.
 
+## Android
+
+- **The Go core is shared.** `session/` holds everything about talking to a cap
+  (reply reassembly, request/reply matching, start and data uploads, retries,
+  dialects) behind a one-method `Transport` interface. On the Mac it wraps tinygo
+  bluetooth; on Android it wraps `BluetoothGatt`. `session_test.go` runs the
+  uploads against a fake iLedHat, including write-with-response being refused,
+  static crop, and a refused animation being halved.
+- **gomobile bind** builds `mobile/` into an `.aar` (arm64, arm, x86_64; API 31+).
+  Java calls the Go `Cap` from a worker thread. Go calls back into Java's
+  `writeChunk`, which waits for `onCharacteristicWrite` before returning, so writes
+  are flow-controlled without fixed sleeps.
+- **Text on Android** is drawn with Android's `Canvas`, which gives colour emoji,
+  Arabic shaping and any installed script. The RGBA bitmap then goes to Go's
+  `FrameFromRGBA`, the same sharpening step the Mac's CoreText path uses.
+- **Pictures:** PNG, JPEG and GIF are decoded in Go. HEIC and WebP are decoded by
+  Android, re-encoded as PNG, and then passed to Go.
+- **Privacy:** the manifest declares only `BLUETOOTH_SCAN` (with
+  `neverForLocation`) and `BLUETOOTH_CONNECT`. There's no `INTERNET` permission,
+  so Android blocks all network access.
+- **Dependencies:** plain Java on platform APIs, with no AndroidX and no Kotlin.
+  This keeps the APK simple and the build reliable.
+- **Checked in the emulator:** launch, layout, colour emoji rendering, and
+  choosing and animating a GIF. Bluetooth itself needs a real phone.
+
 ## Possible next steps
 
 - Capture real traffic from the official app (Android "Bluetooth HCI snoop log") to

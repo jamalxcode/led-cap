@@ -56,6 +56,12 @@ code plus separate iOS and Google Play QR codes.
 13. **"are emoji's supported also?"** Messages with emoji or other scripts are now
     drawn with macOS CoreText, in full colour.
 14. **"Both work."** Pictures, GIFs and emoji confirmed on the iLedHat.
+15. **"give me a version for an android app"** The cap logic moved into a shared
+    `session` package with a simulated-cap test suite. The Go core was bound for
+    Android with gomobile, and a plain-Java Android app (`android/`) was added. It
+    has no Internet permission, draws text with Android fonts (emoji), and handles
+    pictures, GIFs and sharing from the gallery. Built with
+    `scripts/build-android.sh` and checked in the emulator.
 
 ## Key decisions and why
 
