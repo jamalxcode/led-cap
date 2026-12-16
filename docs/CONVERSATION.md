@@ -55,6 +55,7 @@ code plus separate iOS and Google Play QR codes.
     Animated GIFs are sent as animations.
 13. **"are emoji's supported also?"** Messages with emoji or other scripts are now
     drawn with macOS CoreText, in full colour.
+14. **"Both work."** Pictures, GIFs and emoji confirmed on the iLedHat.
 
 ## Key decisions and why
 

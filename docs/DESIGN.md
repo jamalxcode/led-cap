@@ -141,6 +141,8 @@ These haven't been checked on real hardware yet:
 
 ## Pictures and emoji
 
+Both confirmed working on the iLedHat (2026-12-16).
+
 - **Pictures** (PNG, JPEG, GIF) are scaled with Catmull-Rom to the panel and kept in
   full colour (RGB444 on the cap). There are three fits: contain, cover, and fit height
   (stays wide, so the cap's own scroll effects work).
