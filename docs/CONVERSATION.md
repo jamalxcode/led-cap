@@ -50,6 +50,11 @@ code plus separate iOS and Google Play QR codes.
     The 95 KB scroll animation was too big. The app now uploads the text once as a
     wide picture and lets the cap do the scrolling, which is 1–15 KB.
 11. **"Yes, it works."** Confirmed on the iLedHat: the text shows and scrolls.
+12. **"can we send images also?"** A Picture section was added: open or drop a PNG,
+    JPEG or GIF, choose how it fills the screen, preview it as LEDs, and send it.
+    Animated GIFs are sent as animations.
+13. **"are emoji's supported also?"** Messages with emoji or other scripts are now
+    drawn with macOS CoreText, in full colour.
 
 ## Key decisions and why
 

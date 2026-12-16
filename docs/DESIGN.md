@@ -139,6 +139,26 @@ These haven't been checked on real hardware yet:
 3. **Panel size.** It's read from the advertisement when present. Otherwise it defaults
    to 16×32 and can be overridden with `-height`/`-width`.
 
+## Pictures and emoji
+
+- **Pictures** (PNG, JPEG, GIF) are scaled with Catmull-Rom to the panel and kept in
+  full colour (RGB444 on the cap). There are three fits: contain, cover, and fit height
+  (stays wide, so the cap's own scroll effects work).
+  - A still picture is one graffiti item, with the effect in its mode byte.
+  - An animated GIF becomes an animation item with per-frame delays. Frames are
+    composited, respecting GIF disposal, and thinned evenly to at most 32 frames, with
+    the total time kept. A 95 KB upload was refused earlier, so if the cap refuses an
+    animation, the app retries with half the frames.
+- **Emoji / any script:** the Go font has no emoji. When a message has a character the
+  Go font lacks, the text is drawn with **CoreText** (via cgo) into a bitmap, using
+  Helvetica plus the Mac's automatic font fallback, so Apple Color Emoji and Arabic
+  shaping are included.
+  - Text is drawn in the chosen colour; rainbow gives each character its own colour.
+  - Anti-aliased edges are sharpened: dim pixels turn off, and pixels in a pure colour
+    snap to full brightness. The emoji keep their shading.
+  - On iLed caps, all text is now sent as a full-colour picture, so plain text and
+    emoji go the same way.
+
 ## Possible next steps
 
 - Capture real traffic from the official app (Android "Bluetooth HCI snoop log") to

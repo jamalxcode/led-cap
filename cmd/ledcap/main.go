@@ -62,6 +62,7 @@ type ui struct {
 	logView     *widget.Label
 	logScroll   *container.Scroll
 	logLines    []string
+	picture     picture
 }
 
 func main() {
@@ -207,10 +208,11 @@ func (u *ui) build() {
 		widget.NewAccordionItem("Protocol and Bluetooth log",
 			container.NewVBox(container.NewHBox(widget.NewLabel("Protocol"), u.protoSel, copyLog), u.logScroll)))
 
-	u.needsCap = []fyne.Disableable{u.sendBtn, bright, speed, onBtn, offBtn}
+	picCard := u.buildPictureCard()
+	u.needsCap = []fyne.Disableable{u.sendBtn, u.picture.sendBtn, bright, speed, onBtn, offBtn}
 	u.setConnected(false)
 
-	u.w.SetContent(container.NewVScroll(container.NewVBox(conn, message, display, saved, adv, layout.NewSpacer())))
+	u.w.SetContent(container.NewVScroll(container.NewVBox(conn, message, picCard, display, saved, adv, layout.NewSpacer())))
 	u.refreshPreview()
 }
 
@@ -251,51 +253,42 @@ func (u *ui) panel() (h, w int, err error) {
 	return h, w, nil
 }
 
-func (u *ui) grid() (*protocol.Grid, error) {
+// frame renders the message in full colour. sys is true when the Mac's text
+// system drew it (emoji or characters the built-in font lacks).
+func (u *ui) frame() (f protocol.Frame444, sys bool, err error) {
 	h, w, err := u.panel()
 	if err != nil {
-		return nil, err
+		return f, false, err
 	}
 	t := u.text.Text
 	if t == "" {
 		t = " "
 	}
-	return render.Text(t, render.Options{Height: h, MinWidth: w, Color: u.colorSel.Selected, Bold: !u.thin.Checked})
+	return render.Frame(t, render.Options{Height: h, MinWidth: w, Color: u.colorSel.Selected, Bold: !u.thin.Checked})
 }
 
-// refreshPreview draws the text as round LEDs.
+// refreshPreview draws the message as round LEDs.
 func (u *ui) refreshPreview() {
 	if u.preview == nil || u.colorSel == nil || u.thin == nil || u.heightEntry == nil || u.widthEntry == nil {
 		return
 	}
-	g, err := u.grid()
+	f, sys, err := u.frame()
 	if err != nil {
 		u.msg.SetText(err.Error())
 		return
 	}
 	u.msg.SetText("")
-	const s = 8
-	img := image.NewRGBA(image.Rect(0, 0, g.W*s, g.H*s))
-	off := color.RGBA{24, 24, 24, 255}
-	for y := 0; y < g.H; y++ {
-		for x := 0; x < g.W; x++ {
-			p := g.At(x, y)
-			c := off
-			if p[0] || p[1] || p[2] {
-				c = color.RGBA{b2u(p[0]), b2u(p[1]), b2u(p[2]), 255}
-			}
-			for dy := 1; dy < s-1; dy++ {
-				for dx := 1; dx < s-1; dx++ {
-					if (dx*2-s+1)*(dx*2-s+1)+(dy*2-s+1)*(dy*2-s+1) <= (s-2)*(s-2) {
-						img.SetRGBA(x*s+dx, y*s+dy, c)
-					}
-				}
-			}
-		}
+	if sys {
+		u.msg.SetText("Emoji / special characters: drawn with macOS fonts")
 	}
-	u.preview.Image = img
-	u.preview.SetMinSize(fyne.NewSize(float32(g.W*s), float32(g.H*s)))
+	u.preview.Image = ledImage(f.W, f.H, func(x, y int) (color.RGBA, bool) {
+		c := f.Px[y*f.W+x]
+		r, g, b := protocol.RGB444(c[0])*17, protocol.RGB444(c[1])*17, protocol.RGB444(c[2])*17
+		return color.RGBA{r, g, b, 255}, r|g|b != 0
+	})
+	u.preview.SetMinSize(fyne.NewSize(float32(f.W*8), float32(f.H*8)))
 	u.preview.Refresh()
+	u.renderPicture()
 }
 
 func b2u(b bool) uint8 {
@@ -423,7 +416,7 @@ func (u *ui) send() {
 	if c == nil || strings.TrimSpace(u.text.Text) == "" {
 		return
 	}
-	g, err := u.grid()
+	f, _, err := u.frame()
 	if err != nil {
 		u.msg.SetText(err.Error())
 		return
@@ -442,9 +435,20 @@ func (u *ui) send() {
 	u.progress.Show()
 	u.msg.SetText("Sending…")
 	go func() {
-		err := c.SendText(n, g, mode, w, byte(u.speed.Value), func(i, total int) {
+		prog := func(i, total int) {
 			fyne.Do(func() { u.progress.SetValue(float64(i) / float64(total)) })
-		})
+		}
+		var err error
+		if c.Dialect == ble.DialectILed {
+			// full colour: the text is one picture; the cap does the effect
+			pic := f
+			if mode == protocol.ModeStatic {
+				pic = f.Crop((f.W-w)/2, w)
+			}
+			err = c.SendPicture([]protocol.Frame444{pic}, []int{0}, mode, byte(u.speed.Value), prog)
+		} else {
+			err = c.SendText(n, protocol.GridFrom444(f), mode, w, byte(u.speed.Value), prog)
+		}
 		if err != nil {
 			u.addLog("send failed: " + err.Error())
 			fyne.Do(func() {

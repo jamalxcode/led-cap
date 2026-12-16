@@ -176,6 +176,19 @@ func FromGrid(g *Grid, x0, w int) Frame444 {
 	return f
 }
 
+// Crop returns columns x0..x0+w of f (black outside).
+func (f Frame444) Crop(x0, w int) Frame444 {
+	out := Frame444{W: w, H: f.H, Px: make([]RGB, w*f.H)}
+	for y := 0; y < f.H; y++ {
+		for x := 0; x < w; x++ {
+			if sx := x0 + x; sx >= 0 && sx < f.W {
+				out.Px[y*w+x] = f.Px[y*f.W+sx]
+			}
+		}
+	}
+	return out
+}
+
 // Encode444 encodes a picture as [0R, GB] per pixel, column-major, top to bottom.
 func Encode444(f Frame444) []byte {
 	out := make([]byte, 0, f.W*f.H*2)
@@ -205,6 +218,15 @@ func GraffitiItem(f Frame444, mode, speed, stay byte) []byte {
 
 // AnimationItem is a sequence of same-size pictures, each shown for delayMS.
 func AnimationItem(frames []Frame444, delayMS int) []byte {
+	d := make([]int, len(frames))
+	for i := range d {
+		d[i] = delayMS
+	}
+	return AnimationItemDelays(frames, d)
+}
+
+// AnimationItemDelays is AnimationItem with a delay (ms) per frame.
+func AnimationItemDelays(frames []Frame444, delays []int) []byte {
 	f0 := frames[0]
 	c := []byte{0x03, 0x01, 0, 0, 0, 0, 0, 0, 1} // type, 01, 6×00, layerType
 	c = append(c, u16(0)...)
@@ -213,13 +235,46 @@ func AnimationItem(frames []Frame444, delayMS int) []byte {
 	c = append(c, u16(f0.H)...)
 	c = append(c, 0)
 	c = append(c, u16(len(frames))...)
-	for range frames {
-		c = append(c, u16(delayMS)...)
+	for _, d := range delays {
+		c = append(c, u16(min(max(d, 10), 65535))...)
 	}
 	for _, f := range frames {
 		c = append(c, Encode444(f)...)
 	}
 	return item(c)
+}
+
+// ILedPictureProgram shows a picture: one frame becomes a graffiti item with the
+// cap's own effect (static or scrolling); several frames become an animation.
+func ILedPictureProgram(frames []Frame444, delays []int, mode Mode, speed byte) []byte {
+	if len(frames) == 1 {
+		return BuildProgram(GraffitiItem(frames[0], byte(mode), speed, 3))
+	}
+	return BuildProgram(AnimationItemDelays(frames, delays))
+}
+
+// HalveFrames drops every other frame, keeping the total time.
+func HalveFrames(frames []Frame444, delays []int) ([]Frame444, []int) {
+	var f []Frame444
+	var d []int
+	for i := 0; i < len(frames); i += 2 {
+		t := delays[i]
+		if i+1 < len(frames) {
+			t += delays[i+1]
+		}
+		f = append(f, frames[i])
+		d = append(d, t)
+	}
+	return f, d
+}
+
+// GridFrom444 thresholds a colour picture to the 1-bit-per-channel grid (CoolLEDX caps).
+func GridFrom444(f Frame444) *Grid {
+	g := &Grid{W: f.W, H: f.H, Px: make([]Pixel, len(f.Px))}
+	for i, c := range f.Px {
+		g.Px[i] = Pixel{c[0] >= 128, c[1] >= 128, c[2] >= 128}
+	}
+	return g
 }
 
 // BuildProgram wraps items: 8×00 | count | 00 | items.

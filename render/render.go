@@ -12,6 +12,7 @@ import (
 	"golang.org/x/image/font/gofont/gobold"
 	"golang.org/x/image/font/gofont/goregular"
 	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/font/sfnt"
 	"golang.org/x/image/math/fixed"
 
 	"github.com/jamalxcode/led-cap/protocol"
@@ -40,14 +41,12 @@ type Options struct {
 
 // Text renders s into a grid.
 func Text(s string, o Options) (*protocol.Grid, error) {
-	if o.Height < 8 || o.Height%8 != 0 {
-		return nil, fmt.Errorf("height %d must be a multiple of 8", o.Height)
+	if err := checkOptions(o); err != nil {
+		return nil, err
 	}
-	name := strings.ToLower(o.Color)
-	isRainbow := name == "rainbow"
-	col, ok := Colors[name]
-	if !ok && !isRainbow {
-		return nil, fmt.Errorf("unknown colour %q (red green blue yellow cyan magenta white rainbow)", o.Color)
+	col, isRainbow, err := lookupColor(o.Color)
+	if err != nil {
+		return nil, err
 	}
 
 	ttf := goregular.TTF
@@ -114,6 +113,58 @@ func Text(s string, o Options) (*protocol.Grid, error) {
 		}
 	}
 	return g, nil
+}
+
+func checkOptions(o Options) error {
+	if o.Height < 8 || o.Height%8 != 0 {
+		return fmt.Errorf("height %d must be a multiple of 8", o.Height)
+	}
+	return nil
+}
+
+func lookupColor(name string) (protocol.Pixel, bool, error) {
+	name = strings.ToLower(name)
+	if name == "rainbow" {
+		return protocol.Pixel{true, true, true}, true, nil
+	}
+	col, ok := Colors[name]
+	if !ok {
+		return col, false, fmt.Errorf("unknown colour %q (red green blue yellow cyan magenta white rainbow)", name)
+	}
+	return col, false, nil
+}
+
+// NeedsSystemFont reports whether s has characters the built-in Go font can't draw
+// (emoji, Arabic, …). Those are drawn with the Mac's own text system instead.
+func NeedsSystemFont(s string) bool {
+	f, err := opentype.Parse(gobold.TTF)
+	if err != nil {
+		return false
+	}
+	var buf sfnt.Buffer
+	for _, r := range s {
+		if r < 0x80 {
+			continue
+		}
+		if i, err := f.GlyphIndex(&buf, r); err != nil || i == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// Frame renders s in full colour: the Go font when it has every character,
+// otherwise the Mac's text system (colour emoji, any script).
+func Frame(s string, o Options) (protocol.Frame444, bool, error) {
+	if SystemTextAvailable && NeedsSystemFont(s) {
+		f, err := SystemText(s, o)
+		return f, true, err
+	}
+	g, err := Text(s, o)
+	if err != nil {
+		return protocol.Frame444{}, false, err
+	}
+	return protocol.FromGrid(g, 0, g.W), false, nil
 }
 
 // ASCII draws the grid for a terminal preview.

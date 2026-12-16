@@ -32,7 +32,14 @@ Security → Bluetooth.
 3. Type a message. Pick a colour (or rainbow) and an effect. The preview shows exactly
    which LEDs will light.
 4. Click **Send to cap**, or press Return.
-5. Use the sliders for brightness and speed, and the buttons for screen on/off.
+5. **Pictures:** click **Choose picture…**, or drop a PNG, JPEG or GIF on the window.
+   Pick how it fills the screen: whole picture, fill and crop, or fit the height
+   (wide pictures can scroll). Then click **Send picture**. Animated GIFs play on the
+   cap; long ones are thinned to 32 frames to fit its memory.
+6. **Emoji and other scripts:** type them in the message (for example `I ❤️ YOU 😀`).
+   Characters the built-in font doesn't have are drawn with macOS's own fonts, so
+   emoji show in their real colours and Arabic text is shaped correctly.
+7. Use the sliders for brightness and speed, and the buttons for screen on/off.
    **Save** keeps a message in the list below. That list is stored only on this Mac,
    in the app's preferences.
 
@@ -55,7 +62,7 @@ and you can change it there.
 |---|---|
 | `cmd/ledcap/` | The macOS app (Fyne GUI). |
 | `protocol/` | Both dialects: CoolLEDX (text, 1-bit planes) and iLed (RGB444 programs, LZSS, CRC32). Unit-tested against reference output. |
-| `render/` | Text → pixel grid, using the embedded Go Bold font. |
+| `render/` | Text → pixels (Go Bold font, or macOS CoreText for emoji and other scripts); pictures and GIFs → scaled frames. |
 | `ble/` | Bluetooth LE scan and connect, using `tinygo.org/x/bluetooth` (CoreBluetooth). |
 | `scripts/build-mac-app.sh` | Builds and signs `LED Cap.app`, with the Bluetooth usage description macOS requires. |
 | `docs/` | Design notes and the conversation this project came from. |

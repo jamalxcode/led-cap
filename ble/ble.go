@@ -335,15 +335,7 @@ func (c *Cap) SendText(textLen int, g *protocol.Grid, mode protocol.Mode, panelW
 func (c *Cap) sendILed(g *protocol.Grid, mode protocol.Mode, panelW int, speed byte, progress func(i, n int)) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.pkgSize == 0 {
-		c.pkgSize = 1024
-		if p, err := c.request(protocol.ILedDeviceInfo(), protocol.ILedCmdDeviceInfo, 3*time.Second); err == nil && p != nil {
-			c.logf("device info: % x", p)
-			if n := protocol.ILedPackageSize(p); n > 0 {
-				c.pkgSize = n
-			}
-		}
-	}
+	c.ensurePackageSize()
 	prog := protocol.ILedProgram(g, mode, panelW, speed)
 	err := c.uploadILed(prog, progress)
 	if _, rejected := err.(rejectedError); rejected && mode != protocol.ModeStatic {
@@ -402,4 +394,56 @@ func (c *Cap) uploadILed(prog []byte, progress func(i, n int)) error {
 		}
 	}
 	return nil
+}
+
+// ensurePackageSize asks an iLed cap for its upload chunk size once. Caller holds c.mu.
+func (c *Cap) ensurePackageSize() {
+	if c.pkgSize != 0 {
+		return
+	}
+	c.pkgSize = 1024
+	if p, err := c.request(protocol.ILedDeviceInfo(), protocol.ILedCmdDeviceInfo, 3*time.Second); err == nil && p != nil {
+		c.logf("device info: % x", p)
+		if n := protocol.ILedPackageSize(p); n > 0 {
+			c.pkgSize = n
+		}
+	}
+}
+
+// SendPicture shows a picture. One frame uses the effect in mode (static or a scroll);
+// several frames play as an animation. If the cap refuses an animation as too big,
+// it is retried with half the frames.
+func (c *Cap) SendPicture(frames []protocol.Frame444, delays []int, mode protocol.Mode, speed byte, progress func(i, n int)) error {
+	if len(frames) == 0 {
+		return errors.New("no picture")
+	}
+	if c.Dialect != DialectILed {
+		// CoolLEDX caps: 1 bit per colour, first frame only
+		g := protocol.GridFrom444(frames[0])
+		chunks := protocol.Chunks(protocol.CmdImage, protocol.ImagePayload(protocol.Planes(g)))
+		for i, ch := range chunks {
+			if err := c.Write(ch, true); err != nil {
+				return err
+			}
+			if progress != nil {
+				progress(i+1, len(chunks))
+			}
+		}
+		if err := c.Write(protocol.Speed(speed), false); err != nil {
+			return err
+		}
+		return c.Write(protocol.SetMode(mode), false)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ensurePackageSize()
+	for {
+		err := c.uploadILed(protocol.ILedPictureProgram(frames, delays, mode, speed), progress)
+		if _, rejected := err.(rejectedError); rejected && len(frames) > 1 {
+			frames, delays = protocol.HalveFrames(frames, delays)
+			c.logf("cap refused the animation; retrying with %d frames", len(frames))
+			continue
+		}
+		return err
+	}
 }
