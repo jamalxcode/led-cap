@@ -40,6 +40,11 @@ code plus separate iOS and Google Play QR codes.
      `scripts/build-mac-app.sh`.
 8. **First run on the MacBook.** The app connected to the cap, which reported itself as
    `iLedHat`, 32×16, colour mode 3.
+9. **"No, nothing showed."** The CoolLEDX text format doesn't work on the iLedHat. The
+   iLed program-upload dialect was implemented (RGB444, LZSS, CRC32, start and data
+   packets with acks). It was tested against output from the reference Python code.
+   It is chosen automatically for `iLed*` caps, and a Bluetooth log was added to the
+   app.
 
 ## Key decisions and why
 

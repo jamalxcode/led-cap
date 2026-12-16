@@ -101,6 +101,21 @@ the program-upload dialect: cmd `02` start + cmd `03` data, CRC32, LZSS and RGB4
 pixels. If CoolLEDX-style text doesn't show, that dialect is the next thing to
 implement.
 
+**Result:** CoolLEDX-style text showed nothing on the iLedHat. So the app now also
+speaks the **iLed dialect**, and picks it automatically for any cap whose name starts
+with `iLed`. You can override this under Advanced → Protocol. In the iLed dialect:
+
+- the app renders the text on the Mac into RGB444 frames,
+- a still picture becomes a graffiti item; scrolling becomes an animation item, with up
+  to 120 frames generated on the Mac and the speed slider setting the frame delay,
+- the frames are LZSS-compressed, checksummed with the app's CRC32 variant, and
+  uploaded as a start packet plus acknowledged data packets,
+- brightness is cmd `04` and screen on/off is cmd `05`.
+
+CRC, LZSS, the start packet and the data packets are checked byte for byte against the
+reference Python implementation (`protocol/testdata/iled_vectors.txt`).
+Advanced → Protocol and Bluetooth log shows every packet and the cap's replies.
+
 These haven't been checked on real hardware yet:
 
 1. **The hat's dialect.** The leaflet calls it a "full-colour display hat". If it
@@ -118,7 +133,7 @@ These haven't been checked on real hardware yet:
 
 - Capture real traffic from the official app (Android "Bluetooth HCI snoop log") to
   confirm the hat's dialect and test against it.
-- Implement the iLedClock program-upload dialect (RGB444, LZSS, CRC32) for `iLed*` devices.
+- Full 4-bit colour picker (the iLed dialect supports 4096 colours).
 - Images and GIF animations (cmd `03`/`04`). The payload builders already exist in
   `protocol`.
 - Per-word colour markup like `<red>HI <blue>THERE`.

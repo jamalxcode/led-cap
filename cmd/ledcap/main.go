@@ -57,6 +57,11 @@ type ui struct {
 	saved       []string // "colour|text"
 	savedList   *widget.List
 	needsCap    []fyne.Disableable
+	speed       *widget.Slider
+	protoSel    *widget.Select
+	logView     *widget.Label
+	logScroll   *container.Scroll
+	logLines    []string
 }
 
 func main() {
@@ -150,16 +155,22 @@ func (u *ui) build() {
 	bright.SetValue(u.prefs.FloatWithFallback("bright", 128))
 	bright.OnChangeEnded = func(v float64) {
 		u.prefs.SetFloat("bright", v)
-		u.simple(protocol.Brightness(byte(v)))
+		u.do(func(c *ble.Cap) error { return c.Brightness(byte(v)) })
 	}
 	speed := widget.NewSlider(0, 255)
+	u.speed = speed
 	speed.SetValue(u.prefs.FloatWithFallback("speed", 128))
 	speed.OnChangeEnded = func(v float64) {
 		u.prefs.SetFloat("speed", v)
-		u.simple(protocol.Speed(byte(v)))
+		u.do(func(c *ble.Cap) error {
+			if c.Dialect == ble.DialectILed {
+				return nil // iLed caps get the speed baked into the animation on the next Send
+			}
+			return c.Write(protocol.Speed(byte(v)), false)
+		})
 	}
-	onBtn := widget.NewButton("Screen on", func() { u.simple(protocol.Power(true)) })
-	offBtn := widget.NewButton("Screen off", func() { u.simple(protocol.Power(false)) })
+	onBtn := widget.NewButton("Screen on", func() { u.do(func(c *ble.Cap) error { return c.Power(true) }) })
+	offBtn := widget.NewButton("Screen off", func() { u.do(func(c *ble.Cap) error { return c.Power(false) }) })
 	display := widget.NewCard("Display", "", container.NewVBox(
 		container.NewBorder(nil, nil, widget.NewLabel("Brightness"), nil, bright),
 		container.NewBorder(nil, nil, widget.NewLabel("Speed      "), nil, speed),
@@ -173,9 +184,28 @@ func (u *ui) build() {
 	u.widthEntry.SetText(strconv.Itoa(u.prefs.IntWithFallback("width", 32)))
 	u.heightEntry.OnChanged = func(string) { u.refreshPreview() }
 	u.widthEntry.OnChanged = func(string) { u.refreshPreview() }
-	adv := widget.NewAccordion(widget.NewAccordionItem("Panel size (read from the cap when it connects)",
-		container.NewHBox(widget.NewLabel("Height"), sized(u.heightEntry), widget.NewLabel("Width"), sized(u.widthEntry),
-			widget.NewLabel("height must be a multiple of 8"))))
+	u.protoSel = widget.NewSelect([]string{"Auto (from the cap's name)", "iLed (iLedHat, iLedClock…)", "CoolLEDX"}, func(string) {
+		if c := u.currentCap(); c != nil {
+			c.Dialect = u.dialect(c.Name)
+			u.updateModes(c.Dialect)
+			u.addLog("protocol: " + string(c.Dialect))
+		}
+	})
+	u.protoSel.SetSelectedIndex(u.prefs.IntWithFallback("proto", 0))
+	u.logView = widget.NewLabel("")
+	u.logView.TextStyle = fyne.TextStyle{Monospace: true}
+	u.logView.Wrapping = fyne.TextWrapBreak
+	u.logScroll = container.NewVScroll(u.logView)
+	u.logScroll.SetMinSize(fyne.NewSize(560, 160))
+	copyLog := widget.NewButtonWithIcon("Copy log", theme.ContentCopyIcon(), func() {
+		u.w.Clipboard().SetContent(strings.Join(u.logLines, "\n"))
+	})
+	adv := widget.NewAccordion(
+		widget.NewAccordionItem("Panel size (read from the cap when it connects)",
+			container.NewHBox(widget.NewLabel("Height"), sized(u.heightEntry), widget.NewLabel("Width"), sized(u.widthEntry),
+				widget.NewLabel("height must be a multiple of 8"))),
+		widget.NewAccordionItem("Protocol and Bluetooth log",
+			container.NewVBox(container.NewHBox(widget.NewLabel("Protocol"), u.protoSel, copyLog), u.logScroll)))
 
 	u.needsCap = []fyne.Disableable{u.sendBtn, bright, speed, onBtn, offBtn}
 	u.setConnected(false)
@@ -286,9 +316,12 @@ func (u *ui) connect() {
 				u.connectBtn.Enable()
 				return
 			}
+			c.Dialect = u.dialect(c.Name)
+			c.Log = u.addLog
 			u.mu.Lock()
 			u.cap = c
 			u.mu.Unlock()
+			u.updateModes(c.Dialect)
 			info := ""
 			if c.HasInfo && c.Panel.Height >= 8 && c.Panel.Height%8 == 0 {
 				u.heightEntry.SetText(strconv.Itoa(c.Panel.Height))
@@ -297,7 +330,8 @@ func (u *ui) connect() {
 				u.prefs.SetInt("width", c.Panel.Width)
 				info = fmt.Sprintf(" — %d×%d, colour mode %d", c.Panel.Width, c.Panel.Height, c.Panel.ColorMode)
 			}
-			u.status.SetText("Connected to " + c.Name + info)
+			u.status.SetText("Connected to " + c.Name + info + " — protocol: " + string(c.Dialect))
+			u.addLog(fmt.Sprintf("connected to %s%s, protocol %s", c.Name, info, c.Dialect))
 			u.setConnected(true)
 		})
 	}()
@@ -328,16 +362,60 @@ func (u *ui) lostConnection(err error) {
 	})
 }
 
-func (u *ui) simple(frame []byte) {
+// do runs a cap command in the background.
+func (u *ui) do(fn func(*ble.Cap) error) {
 	c := u.currentCap()
 	if c == nil {
 		return
 	}
 	go func() {
-		if err := c.Write(frame, false); err != nil {
+		if err := fn(c); err != nil {
 			u.lostConnection(err)
 		}
 	}()
+}
+
+// dialect applies the Protocol setting.
+func (u *ui) dialect(name string) ble.Dialect {
+	i := u.protoSel.SelectedIndex()
+	u.prefs.SetInt("proto", i)
+	switch i {
+	case 1:
+		return ble.DialectILed
+	case 2:
+		return ble.DialectCoolLEDX
+	}
+	return ble.DialectFor(name)
+}
+
+// updateModes offers only the effects the dialect can do.
+func (u *ui) updateModes(d ble.Dialect) {
+	opts := modeNames
+	if d == ble.DialectILed {
+		opts = []string{"Scroll left", "Scroll right", "Static"}
+	}
+	cur := u.modeSel.Selected
+	u.modeSel.SetOptions(opts)
+	for _, o := range opts {
+		if o == cur {
+			u.modeSel.SetSelected(cur)
+			return
+		}
+	}
+	u.modeSel.SetSelected(opts[0])
+}
+
+// addLog appends to the Bluetooth log; safe from any goroutine.
+func (u *ui) addLog(line string) {
+	line = time.Now().Format("15:04:05.000 ") + line
+	fyne.Do(func() {
+		u.logLines = append(u.logLines, line)
+		if len(u.logLines) > 300 {
+			u.logLines = u.logLines[len(u.logLines)-300:]
+		}
+		u.logView.SetText(strings.Join(u.logLines, "\n"))
+		u.logScroll.ScrollToBottom()
+	})
 }
 
 func (u *ui) send() {
@@ -364,12 +442,16 @@ func (u *ui) send() {
 	u.progress.Show()
 	u.msg.SetText("Sending…")
 	go func() {
-		err := c.SendText(n, g, mode, func(i, total int) {
+		err := c.SendText(n, g, mode, w, byte(u.speed.Value), func(i, total int) {
 			fyne.Do(func() { u.progress.SetValue(float64(i) / float64(total)) })
 		})
 		if err != nil {
-			u.lostConnection(err)
-			fyne.Do(func() { u.progress.Hide() })
+			u.addLog("send failed: " + err.Error())
+			fyne.Do(func() {
+				u.msg.SetText("Failed: " + err.Error() + " (see the log under Advanced)")
+				u.progress.Hide()
+				u.sendBtn.Enable()
+			})
 			return
 		}
 		fyne.Do(func() {

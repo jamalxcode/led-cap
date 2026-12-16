@@ -36,6 +36,13 @@ Security → Bluetooth.
    **Save** keeps a message in the list below. That list is stored only on this Mac,
    in the app's preferences.
 
+## If nothing shows on the cap
+
+Open **Protocol and Bluetooth log** at the bottom of the window. It shows every packet
+sent and every reply from the cap. **Copy log** puts it on the clipboard. The protocol
+is chosen automatically from the cap's name (`iLed…` → iLed, `CoolLED…` → CoolLEDX),
+and you can change it there.
+
 ## Privacy
 
 - The app has no HTTP client, no web server and no embedded web page.
@@ -47,7 +54,7 @@ Security → Bluetooth.
 | Path | What |
 |---|---|
 | `cmd/ledcap/` | The macOS app (Fyne GUI). |
-| `protocol/` | Packet framing, escaping, chunking, pixel planes. Unit-tested. |
+| `protocol/` | Both dialects: CoolLEDX (text, 1-bit planes) and iLed (RGB444 programs, LZSS, CRC32). Unit-tested against reference output. |
 | `render/` | Text → pixel grid, using the embedded Go Bold font. |
 | `ble/` | Bluetooth LE scan and connect, using `tinygo.org/x/bluetooth` (CoreBluetooth). |
 | `scripts/build-mac-app.sh` | Builds and signs `LED Cap.app`, with the Bluetooth usage description macOS requires. |
