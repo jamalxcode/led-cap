@@ -16,6 +16,9 @@ func TestILedProgramSizes(t *testing.T) {
 		}
 		for _, m := range []Mode{ModeStatic, ModeLeft, ModeRight} {
 			prog := ILedProgram(g, m, 32, 128)
+			if len(prog) > 40000 {
+				t.Errorf("%q mode %d: program too big (%d B)", text, m, len(prog))
+			}
 			comp := LZSS(prog)
 			if !bytesEqual(UnLZSS(comp), prog) {
 				t.Fatalf("%q mode %d: LZSS round trip failed", text, m)

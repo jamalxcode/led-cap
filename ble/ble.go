@@ -345,6 +345,22 @@ func (c *Cap) sendILed(g *protocol.Grid, mode protocol.Mode, panelW int, speed b
 		}
 	}
 	prog := protocol.ILedProgram(g, mode, panelW, speed)
+	err := c.uploadILed(prog, progress)
+	if _, rejected := err.(rejectedError); rejected && mode != protocol.ModeStatic {
+		c.logf("cap refused the wide picture; trying a small Mac-rendered animation instead")
+		err = c.uploadILed(protocol.ILedAnimationProgram(g, mode, panelW, speed, 16), progress)
+	}
+	return err
+}
+
+type rejectedError struct{ status byte }
+
+func (e rejectedError) Error() string {
+	return fmt.Sprintf("the cap rejected the upload (status %d)", e.status)
+}
+
+// uploadILed sends a start packet and the data packets of one program. Caller holds c.mu.
+func (c *Cap) uploadILed(prog []byte, progress func(i, n int)) error {
 	packets := protocol.ILedData(prog, c.pkgSize)
 	c.logf("program %d bytes → %d packet(s) of up to %d", len(prog), len(packets), c.pkgSize)
 
@@ -356,9 +372,10 @@ func (c *Cap) sendILed(g *protocol.Grid, mode protocol.Mode, panelW int, speed b
 		switch p[1] {
 		case 0:
 		case 1:
-			return nil // the cap already shows exactly this
+			c.logf("the cap already has this program")
+			return nil
 		default:
-			return fmt.Errorf("the cap rejected the upload (status %d)", p[1])
+			return rejectedError{p[1]}
 		}
 	}
 	for idx := 0; idx < len(packets); {

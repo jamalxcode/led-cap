@@ -278,23 +278,34 @@ func ScrollFrames(g *Grid, panelW, step, dir int) []Frame444 {
 	return frames
 }
 
-// ILedProgram builds the program for a grid: a still picture for "static",
-// otherwise a scrolling animation rendered here on the Mac.
+// ILedProgram builds a program that lets the cap do the effect itself: the whole
+// text as one graffiti picture, with the effect in the item's mode byte
+// (1 static, 2 left, 3 right, 4 up, 5 down, …, the same numbers as CoolLEDX modes).
+// Static text is cropped to the panel. A scroll is only a few KB.
 func ILedProgram(g *Grid, mode Mode, panelW int, speed byte) []byte {
 	if panelW <= 0 || panelW > g.W {
 		panelW = g.W
 	}
 	if mode == ModeStatic {
-		return BuildProgram(GraffitiItem(FromGrid(g, (g.W-panelW)/2, panelW), 1, 255, 3))
+		return BuildProgram(GraffitiItem(FromGrid(g, (g.W-panelW)/2, panelW), byte(ModeStatic), 255, 3))
+	}
+	return BuildProgram(GraffitiItem(FromGrid(g, 0, g.W), byte(mode), speed, 3))
+}
+
+// ILedAnimationProgram is the fallback for caps that won't scroll a wide picture:
+// the scroll rendered on the Mac as at most maxFrames panel-sized frames.
+func ILedAnimationProgram(g *Grid, mode Mode, panelW int, speed byte, maxFrames int) []byte {
+	if panelW <= 0 || panelW > g.W {
+		panelW = g.W
 	}
 	dir := 1
 	if mode == ModeRight {
 		dir = -1
 	}
 	step := 1
-	for (g.W+panelW)/step > 120 { // keep uploads quick
+	for (g.W+panelW+step-1)/step > maxFrames {
 		step++
 	}
-	delay := 200 - int(speed)*180/255 // speed 255 → 20 ms per frame
+	delay := 200 - int(speed)*180/255 // speed 255 → 20 ms per pixel
 	return BuildProgram(AnimationItem(ScrollFrames(g, panelW, step, dir), delay*step))
 }

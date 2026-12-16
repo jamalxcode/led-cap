@@ -106,8 +106,12 @@ speaks the **iLed dialect**, and picks it automatically for any cap whose name s
 with `iLed`. You can override this under Advanced → Protocol. In the iLed dialect:
 
 - the app renders the text on the Mac into RGB444 frames,
-- a still picture becomes a graffiti item; scrolling becomes an animation item, with up
-  to 120 frames generated on the Mac and the speed slider setting the frame delay,
+- the text is sent once as a graffiti (picture) item as wide as the text, with the
+  effect in the item's mode byte (1 static, 2 left, 3 right, …) and the speed slider
+  in its speed byte, so the cap animates it itself,
+- first try on hardware: a 95 KB Mac-rendered scroll animation was refused with start
+  status 3 (probably too big). Now a scroll is 1–15 KB. If the cap refuses a wide
+  picture, the app falls back to a 16-frame animation rendered on the Mac,
 - the frames are LZSS-compressed, checksummed with the app's CRC32 variant, and
   uploaded as a start packet plus acknowledged data packets,
 - brightness is cmd `04` and screen on/off is cmd `05`.
@@ -115,6 +119,10 @@ with `iLed`. You can override this under Advanced → Protocol. In the iLed dial
 CRC, LZSS, the start packet and the data packets are checked byte for byte against the
 reference Python implementation (`protocol/testdata/iled_vectors.txt`).
 Advanced → Protocol and Bluetooth log shows every packet and the cap's replies.
+
+Device-info reply (`1F`) from the iLedHat, decoded as far as is known: power on,
+brightness 0xCC, package size 4096 (bytes 19–20), then `00 20 00 10` (32×16) and
+the name `iLedHat`.
 
 These haven't been checked on real hardware yet:
 

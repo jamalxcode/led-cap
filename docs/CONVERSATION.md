@@ -45,6 +45,10 @@ code plus separate iOS and Google Play QR codes.
    packets with acks). It was tested against output from the reference Python code.
    It is chosen automatically for `iLed*` caps, and a Bluetooth log was added to the
    app.
+10. **The cap answered but refused the upload (status 3).** The log showed the cap
+    really speaks the iLed dialect: it replied to device info and to the start packet.
+    The 95 KB scroll animation was too big. The app now uploads the text once as a
+    wide picture and lets the cap do the scrolling, which is 1–15 KB.
 
 ## Key decisions and why
 
