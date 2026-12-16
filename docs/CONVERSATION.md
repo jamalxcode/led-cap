@@ -22,7 +22,7 @@ code plus separate iOS and Google Play QR codes.
    framing (`01 … 03` with byte escaping), the CoolLEDX text and image upload format,
    and the panel-size field in the advertisement are written up in
    [DESIGN.md](DESIGN.md).
-3. **First build: a single-file Web Bluetooth page** (now `web/ledcap.html`).
+3. **First build: a single-file Web Bluetooth page** (later removed).
 4. **The user asked: "build it in go".** It was rebuilt as a Go module:
    - `protocol` package: framing, escaping, chunking, pixel planes, with unit tests
    - `render` package: text to pixels with the embedded Go Bold font
@@ -30,6 +30,16 @@ code plus separate iOS and Google Play QR codes.
    - the `ledcap` CLI, with a localhost-only web UI (`ledcap serve`)
 5. **The user asked to save the code, the conversation, a README and the design
    discussions in this repository.**
+6. **The user asked for "the app link".** The Web Bluetooth page was published on
+   GitHub Pages.
+7. **The user then asked: "i want it as a go app, not a github page, remove all web
+   access, and make it exclusively app based, in go running on my macbook".** So:
+   - the GitHub Pages site was deleted,
+   - the Web Bluetooth page, the localhost web UI and the CLI were removed,
+   - `cmd/ledcap` became a native Fyne GUI, packaged as `LED Cap.app` by
+     `scripts/build-mac-app.sh`.
+8. **First run on the MacBook.** The app connected to the cap, which reported itself as
+   `iLedHat`, 32×16, colour mode 3.
 
 ## Key decisions and why
 
@@ -38,11 +48,10 @@ code plus separate iOS and Google Play QR codes.
 | No network code anywhere | This was the user's requirement. Text should only travel over Bluetooth to the cap. |
 | Implement the CoolLEDX dialect | It is the most completely documented, and the one used for scrolling text. |
 | Render text locally to 1-bit RGB | That is the format the CoolLEDX protocol expects (7 colours). |
-| Web UI bound to 127.0.0.1 with Host and Origin checks | Gives a friendly UI without exposing the cap to the network or to other websites. |
-| Keep the browser-only version too | It works on phones (Chrome on Android, Bluefy on iPhone) without installing Go. |
+| Native Mac app only (Fyne), no web anywhere | This was the user's explicit request. It also removes the whole web attack surface. |
 
 ## Open questions at the time of writing
 
-- Not yet tested against the actual hat. Its advertised name (CoolLEDX, CoolLEDU,
-  CoolLEDUX, …) decides whether the text-upload format matches. See
+- The hat advertises as `iLedHat` (colour mode 3). It still has to be confirmed
+  whether it accepts CoolLEDX-style text, or needs the iLedClock program-upload dialect. See
   [DESIGN.md → Unknowns](DESIGN.md#unknowns).

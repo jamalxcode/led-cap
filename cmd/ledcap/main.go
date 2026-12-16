@@ -1,210 +1,401 @@
-// Command ledcap controls a CoolLED-family LED cap over Bluetooth, fully offline.
+// Command ledcap is a native macOS app that controls a CoolLED-family LED cap
+// over Bluetooth. It has no network code: text goes only from this Mac to the cap.
 package main
 
 import (
-	"flag"
 	"fmt"
-	"log"
-	"os"
+	"image"
+	"image/color"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/app"
+	"fyne.io/fyne/v2/canvas"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/layout"
+	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
 
 	"github.com/jamalxcode/led-cap/ble"
 	"github.com/jamalxcode/led-cap/protocol"
 	"github.com/jamalxcode/led-cap/render"
 )
 
-const usage = `ledcap — offline controller for CoolLED1248-style LED caps
+var colorNames = []string{"white", "red", "green", "blue", "yellow", "cyan", "magenta", "rainbow"}
 
-Usage:
-  ledcap scan                          list caps nearby (name, panel size)
-  ledcap send [flags] "TEXT"           show text
-  ledcap preview [flags] "TEXT"        draw the text in the terminal, no Bluetooth
-  ledcap bright 0-255                  brightness
-  ledcap speed 0-255                   scroll speed
-  ledcap mode static|left|right|up|down|snow|picture|laser
-  ledcap on | off                      screen on/off
-  ledcap raw "08 80"                   send a raw command (gets framed)
-  ledcap serve [-addr 127.0.0.1:8737]  local web UI (this computer only)
+var modeNames = []string{"Scroll left", "Scroll right", "Scroll up", "Scroll down", "Static", "Snowflake", "Picture", "Laser"}
+var modeValues = map[string]protocol.Mode{
+	"Scroll left": protocol.ModeLeft, "Scroll right": protocol.ModeRight, "Scroll up": protocol.ModeUp,
+	"Scroll down": protocol.ModeDown, "Static": protocol.ModeStatic, "Snowflake": protocol.ModeSnowflake,
+	"Picture": protocol.ModePicture, "Laser": protocol.ModeLaser,
+}
 
-Common flags:
-  -name CoolLEDX   cap name or prefix (default: first CoolLED*/iLed* found)
-  -v               log every packet
-Send/preview flags:
-  -color white     red green blue yellow cyan magenta white rainbow
-  -mode left       effect after upload
-  -height 0 -width 0   panel size (0 = read from the cap, else 16x32)
-  -thin            regular instead of bold font
-  -size 0          font size in pixels (0 = fit height)
-`
+type ui struct {
+	a     fyne.App
+	w     fyne.Window
+	prefs fyne.Preferences
 
-type opts struct {
-	name          string
-	verbose       bool
-	color, mode   string
-	height, width int
-	thin          bool
-	size          float64
-	addr          string
+	mu  sync.Mutex
+	cap *ble.Cap
+
+	status      *widget.Label
+	connectBtn  *widget.Button
+	disconnBtn  *widget.Button
+	text        *widget.Entry
+	colorSel    *widget.Select
+	modeSel     *widget.Select
+	thin        *widget.Check
+	heightEntry *widget.Entry
+	widthEntry  *widget.Entry
+	preview     *canvas.Image
+	sendBtn     *widget.Button
+	progress    *widget.ProgressBar
+	msg         *widget.Label
+	saved       []string // "colour|text"
+	savedList   *widget.List
+	needsCap    []fyne.Disableable
 }
 
 func main() {
-	log.SetFlags(0)
-	if len(os.Args) < 2 {
-		fmt.Print(usage)
-		os.Exit(2)
-	}
-	cmd := os.Args[1]
-	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
-	fs.Usage = func() { fmt.Print(usage) }
-	var o opts
-	fs.StringVar(&o.name, "name", "", "")
-	fs.BoolVar(&o.verbose, "v", false, "")
-	fs.StringVar(&o.color, "color", "white", "")
-	fs.StringVar(&o.mode, "mode", "left", "")
-	fs.IntVar(&o.height, "height", 0, "")
-	fs.IntVar(&o.width, "width", 0, "")
-	fs.BoolVar(&o.thin, "thin", false, "")
-	fs.Float64Var(&o.size, "size", 0, "")
-	fs.StringVar(&o.addr, "addr", "127.0.0.1:8737", "")
-	fs.Parse(os.Args[2:])
-	args := fs.Args()
-	arg := strings.Join(args, " ")
-
-	if err := run(cmd, arg, o); err != nil {
-		log.Fatal("error: ", err)
-	}
+	a := app.NewWithID("com.jamalxcode.ledcap")
+	u := &ui{a: a, w: a.NewWindow("LED Cap"), prefs: a.Preferences()}
+	u.build()
+	u.w.Resize(fyne.NewSize(640, 720))
+	u.w.SetOnClosed(func() {
+		u.mu.Lock()
+		if u.cap != nil {
+			u.cap.Close()
+		}
+		u.mu.Unlock()
+	})
+	u.w.ShowAndRun()
 }
 
-func run(cmd, arg string, o opts) error {
-	switch cmd {
-	case "scan":
-		devs, err := ble.Scan(6*time.Second, o.name, false)
-		if err != nil {
-			return err
-		}
-		if len(devs) == 0 {
-			fmt.Println("No caps found. Switch it on and close the phone app.")
-		}
-		for _, d := range devs {
-			info := "panel size unknown"
-			if d.HasInfo {
-				info = fmt.Sprintf("%dx%d, colour mode %d, firmware %d", d.Panel.Width, d.Panel.Height, d.Panel.ColorMode, d.Panel.Firmware)
+func (u *ui) build() {
+	// --- connection
+	u.status = widget.NewLabel("Not connected. Close the CoolLED1248 phone app, switch the cap on, then Connect.")
+	u.status.Wrapping = fyne.TextWrapWord
+	u.connectBtn = widget.NewButtonWithIcon("Connect cap", theme.SearchIcon(), u.connect)
+	u.connectBtn.Importance = widget.HighImportance
+	u.disconnBtn = widget.NewButton("Disconnect", u.disconnect)
+	u.disconnBtn.Disable()
+	conn := widget.NewCard("Connection", "", container.NewVBox(
+		u.status, container.NewHBox(u.connectBtn, u.disconnBtn)))
+
+	// --- message
+	u.text = widget.NewEntry()
+	u.text.SetPlaceHolder("Type your message…")
+	u.text.SetText(u.prefs.StringWithFallback("lastText", "HELLO"))
+	u.text.OnChanged = func(string) { u.refreshPreview() }
+	u.text.OnSubmitted = func(string) { u.send() }
+
+	u.colorSel = widget.NewSelect(colorNames, func(string) { u.refreshPreview() })
+	u.colorSel.SetSelected(u.prefs.StringWithFallback("color", "white"))
+	u.modeSel = widget.NewSelect(modeNames, nil)
+	u.modeSel.SetSelected(u.prefs.StringWithFallback("mode", "Scroll left"))
+	u.thin = widget.NewCheck("Thin font", func(bool) { u.refreshPreview() })
+
+	u.preview = canvas.NewImageFromImage(image.NewRGBA(image.Rect(0, 0, 1, 1)))
+	u.preview.FillMode = canvas.ImageFillOriginal
+	u.preview.ScaleMode = canvas.ImageScalePixels
+	previewBox := container.NewHScroll(container.NewStack(canvas.NewRectangle(color.Black), u.preview))
+	previewBox.SetMinSize(fyne.NewSize(560, 140))
+
+	u.sendBtn = widget.NewButtonWithIcon("Send to cap", theme.MailSendIcon(), u.send)
+	u.sendBtn.Importance = widget.HighImportance
+	u.progress = widget.NewProgressBar()
+	u.progress.Hide()
+	u.msg = widget.NewLabel("")
+	saveBtn := widget.NewButtonWithIcon("Save", theme.DocumentSaveIcon(), u.saveMessage)
+
+	message := widget.NewCard("Message", "", container.NewVBox(
+		u.text,
+		container.NewHBox(widget.NewLabel("Colour"), u.colorSel, widget.NewLabel("Effect"), u.modeSel, u.thin),
+		previewBox,
+		container.NewHBox(u.sendBtn, saveBtn, u.msg),
+		u.progress,
+	))
+
+	// --- saved messages
+	u.saved = u.prefs.StringList("saved")
+	u.savedList = widget.NewList(
+		func() int { return len(u.saved) },
+		func() fyne.CanvasObject {
+			return container.NewBorder(nil, nil, nil, widget.NewButtonWithIcon("", theme.DeleteIcon(), nil), widget.NewLabel(""))
+		},
+		func(i widget.ListItemID, o fyne.CanvasObject) {
+			c := o.(*fyne.Container)
+			col, txt := splitSaved(u.saved[i])
+			c.Objects[0].(*widget.Label).SetText(fmt.Sprintf("%s  (%s)", txt, col))
+			c.Objects[1].(*widget.Button).OnTapped = func() {
+				u.saved = append(u.saved[:i:i], u.saved[i+1:]...)
+				u.prefs.SetStringList("saved", u.saved)
+				u.savedList.UnselectAll()
+				u.savedList.Refresh()
 			}
-			fmt.Printf("%-12s %s  rssi %d  %s\n", d.Name, d.Address, d.RSSI, info)
-		}
-		return nil
-
-	case "preview":
-		h, w := panelSize(o, nil)
-		g, err := renderText(arg, o, h, w)
-		if err != nil {
-			return err
-		}
-		fmt.Print(render.ASCII(g))
-		return nil
-
-	case "serve":
-		return serve(o)
-
-	case "help", "-h", "--help":
-		fmt.Print(usage)
-		return nil
+		})
+	u.savedList.OnSelected = func(i widget.ListItemID) {
+		col, txt := splitSaved(u.saved[i])
+		u.colorSel.SetSelected(col)
+		u.text.SetText(txt)
 	}
+	savedBox := container.NewGridWrap(fyne.NewSize(560, 150), u.savedList)
+	saved := widget.NewCard("Saved messages", "Stored only on this Mac", savedBox)
 
-	frame, err := simpleFrame(cmd, arg)
-	if err != nil {
-		return err
+	// --- display controls
+	bright := widget.NewSlider(1, 255)
+	bright.SetValue(u.prefs.FloatWithFallback("bright", 128))
+	bright.OnChangeEnded = func(v float64) {
+		u.prefs.SetFloat("bright", v)
+		u.simple(protocol.Brightness(byte(v)))
 	}
+	speed := widget.NewSlider(0, 255)
+	speed.SetValue(u.prefs.FloatWithFallback("speed", 128))
+	speed.OnChangeEnded = func(v float64) {
+		u.prefs.SetFloat("speed", v)
+		u.simple(protocol.Speed(byte(v)))
+	}
+	onBtn := widget.NewButton("Screen on", func() { u.simple(protocol.Power(true)) })
+	offBtn := widget.NewButton("Screen off", func() { u.simple(protocol.Power(false)) })
+	display := widget.NewCard("Display", "", container.NewVBox(
+		container.NewBorder(nil, nil, widget.NewLabel("Brightness"), nil, bright),
+		container.NewBorder(nil, nil, widget.NewLabel("Speed      "), nil, speed),
+		container.NewHBox(onBtn, offBtn),
+	))
 
-	c, err := ble.Connect(o.name, 10*time.Second)
-	if err != nil {
-		return err
-	}
-	defer c.Close()
-	c.Verbose = o.verbose
-	log.Printf("connected to %s", c.Name)
+	// --- advanced
+	u.heightEntry = widget.NewEntry()
+	u.heightEntry.SetText(strconv.Itoa(u.prefs.IntWithFallback("height", 16)))
+	u.widthEntry = widget.NewEntry()
+	u.widthEntry.SetText(strconv.Itoa(u.prefs.IntWithFallback("width", 32)))
+	u.heightEntry.OnChanged = func(string) { u.refreshPreview() }
+	u.widthEntry.OnChanged = func(string) { u.refreshPreview() }
+	adv := widget.NewAccordion(widget.NewAccordionItem("Panel size (read from the cap when it connects)",
+		container.NewHBox(widget.NewLabel("Height"), sized(u.heightEntry), widget.NewLabel("Width"), sized(u.widthEntry),
+			widget.NewLabel("height must be a multiple of 8"))))
 
-	if cmd == "send" {
-		h, w := panelSize(o, c)
-		g, err := renderText(arg, o, h, w)
-		if err != nil {
-			return err
-		}
-		mode, ok := protocol.Modes[o.mode]
-		if !ok {
-			return fmt.Errorf("unknown mode %q", o.mode)
-		}
-		err = c.SendText(len([]rune(arg)), g, mode, func(i, n int) { fmt.Fprintf(os.Stderr, "\rsending %d/%d", i, n) })
-		fmt.Fprintln(os.Stderr)
-		return err
-	}
-	return c.Write(frame, false)
+	u.needsCap = []fyne.Disableable{u.sendBtn, bright, speed, onBtn, offBtn}
+	u.setConnected(false)
+
+	u.w.SetContent(container.NewVScroll(container.NewVBox(conn, message, display, saved, adv, layout.NewSpacer())))
+	u.refreshPreview()
 }
 
-// simpleFrame builds the packet for one-shot commands (nil for send).
-func simpleFrame(cmd, arg string) ([]byte, error) {
-	num := func() (byte, error) {
-		n, err := strconv.Atoi(arg)
-		if err != nil || n < 0 || n > 255 {
-			return 0, fmt.Errorf("%s needs a number 0-255", cmd)
-		}
-		return byte(n), nil
+func sized(e *widget.Entry) fyne.CanvasObject {
+	return container.NewGridWrap(fyne.NewSize(70, e.MinSize().Height), e)
+}
+
+func splitSaved(s string) (col, txt string) {
+	if c, t, ok := strings.Cut(s, "|"); ok {
+		return c, t
 	}
-	switch cmd {
-	case "send":
-		if strings.TrimSpace(arg) == "" {
-			return nil, fmt.Errorf("send needs text")
+	return "white", s
+}
+
+func (u *ui) setConnected(on bool) {
+	for _, d := range u.needsCap {
+		if on {
+			d.Enable()
+		} else {
+			d.Disable()
 		}
-		return nil, nil
-	case "bright", "brightness":
-		n, err := num()
-		return protocol.Brightness(n), err
-	case "speed":
-		n, err := num()
-		return protocol.Speed(n), err
-	case "mode":
-		m, ok := protocol.Modes[arg]
-		if !ok {
-			return nil, fmt.Errorf("unknown mode %q", arg)
+	}
+	if on {
+		u.connectBtn.Disable()
+		u.disconnBtn.Enable()
+	} else {
+		u.connectBtn.Enable()
+		u.disconnBtn.Disable()
+	}
+}
+
+func (u *ui) panel() (h, w int, err error) {
+	h, err1 := strconv.Atoi(strings.TrimSpace(u.heightEntry.Text))
+	w, err2 := strconv.Atoi(strings.TrimSpace(u.widthEntry.Text))
+	if err1 != nil || err2 != nil || h < 8 || h%8 != 0 || h > 64 || w < 8 || w > 1024 {
+		return 0, 0, fmt.Errorf("panel size: height must be 8, 16, 24… and width 8–1024")
+	}
+	return h, w, nil
+}
+
+func (u *ui) grid() (*protocol.Grid, error) {
+	h, w, err := u.panel()
+	if err != nil {
+		return nil, err
+	}
+	t := u.text.Text
+	if t == "" {
+		t = " "
+	}
+	return render.Text(t, render.Options{Height: h, MinWidth: w, Color: u.colorSel.Selected, Bold: !u.thin.Checked})
+}
+
+// refreshPreview draws the text as round LEDs.
+func (u *ui) refreshPreview() {
+	if u.preview == nil || u.colorSel == nil || u.thin == nil || u.heightEntry == nil || u.widthEntry == nil {
+		return
+	}
+	g, err := u.grid()
+	if err != nil {
+		u.msg.SetText(err.Error())
+		return
+	}
+	u.msg.SetText("")
+	const s = 8
+	img := image.NewRGBA(image.Rect(0, 0, g.W*s, g.H*s))
+	off := color.RGBA{24, 24, 24, 255}
+	for y := 0; y < g.H; y++ {
+		for x := 0; x < g.W; x++ {
+			p := g.At(x, y)
+			c := off
+			if p[0] || p[1] || p[2] {
+				c = color.RGBA{b2u(p[0]), b2u(p[1]), b2u(p[2]), 255}
+			}
+			for dy := 1; dy < s-1; dy++ {
+				for dx := 1; dx < s-1; dx++ {
+					if (dx*2-s+1)*(dx*2-s+1)+(dy*2-s+1)*(dy*2-s+1) <= (s-2)*(s-2) {
+						img.SetRGBA(x*s+dx, y*s+dy, c)
+					}
+				}
+			}
 		}
-		return protocol.SetMode(m), nil
-	case "on":
-		return protocol.Power(true), nil
-	case "off":
-		return protocol.Power(false), nil
-	case "raw":
-		var raw []byte
-		for _, f := range strings.Fields(strings.ReplaceAll(arg, ",", " ")) {
-			b, err := strconv.ParseUint(strings.TrimPrefix(f, "0x"), 16, 8)
+	}
+	u.preview.Image = img
+	u.preview.SetMinSize(fyne.NewSize(float32(g.W*s), float32(g.H*s)))
+	u.preview.Refresh()
+}
+
+func b2u(b bool) uint8 {
+	if b {
+		return 255
+	}
+	return 0
+}
+
+func (u *ui) connect() {
+	u.connectBtn.Disable()
+	u.status.SetText("Searching for the cap…")
+	go func() {
+		c, err := ble.Connect("", 10*time.Second)
+		fyne.Do(func() {
 			if err != nil {
-				return nil, fmt.Errorf("bad hex %q", f)
+				u.status.SetText("Couldn't connect: " + err.Error())
+				u.connectBtn.Enable()
+				return
 			}
-			raw = append(raw, byte(b))
-		}
-		if len(raw) == 0 {
-			return nil, fmt.Errorf("raw needs hex bytes")
-		}
-		return protocol.Frame(raw), nil
-	}
-	return nil, fmt.Errorf("unknown command %q (try: ledcap help)", cmd)
+			u.mu.Lock()
+			u.cap = c
+			u.mu.Unlock()
+			info := ""
+			if c.HasInfo && c.Panel.Height >= 8 && c.Panel.Height%8 == 0 {
+				u.heightEntry.SetText(strconv.Itoa(c.Panel.Height))
+				u.widthEntry.SetText(strconv.Itoa(c.Panel.Width))
+				u.prefs.SetInt("height", c.Panel.Height)
+				u.prefs.SetInt("width", c.Panel.Width)
+				info = fmt.Sprintf(" — %d×%d, colour mode %d", c.Panel.Width, c.Panel.Height, c.Panel.ColorMode)
+			}
+			u.status.SetText("Connected to " + c.Name + info)
+			u.setConnected(true)
+		})
+	}()
 }
 
-func panelSize(o opts, c *ble.Cap) (h, w int) {
-	h, w = 16, 32
-	if c != nil && c.HasInfo && c.Panel.Height >= 8 && c.Panel.Height%8 == 0 {
-		h, w = c.Panel.Height, c.Panel.Width
+func (u *ui) disconnect() {
+	u.mu.Lock()
+	if u.cap != nil {
+		u.cap.Close()
+		u.cap = nil
 	}
-	if o.height > 0 {
-		h = o.height
-	}
-	if o.width > 0 {
-		w = o.width
-	}
-	return
+	u.mu.Unlock()
+	u.status.SetText("Disconnected")
+	u.setConnected(false)
 }
 
-func renderText(s string, o opts, h, w int) (*protocol.Grid, error) {
-	return render.Text(s, render.Options{Height: h, MinWidth: w, Color: o.color, Bold: !o.thin, Size: o.size})
+func (u *ui) currentCap() *ble.Cap {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.cap
+}
+
+func (u *ui) lostConnection(err error) {
+	fyne.Do(func() {
+		u.msg.SetText("Error: " + err.Error())
+		u.disconnect()
+		u.status.SetText("Connection lost. Connect again.")
+	})
+}
+
+func (u *ui) simple(frame []byte) {
+	c := u.currentCap()
+	if c == nil {
+		return
+	}
+	go func() {
+		if err := c.Write(frame, false); err != nil {
+			u.lostConnection(err)
+		}
+	}()
+}
+
+func (u *ui) send() {
+	c := u.currentCap()
+	if c == nil || strings.TrimSpace(u.text.Text) == "" {
+		return
+	}
+	g, err := u.grid()
+	if err != nil {
+		u.msg.SetText(err.Error())
+		return
+	}
+	mode := modeValues[u.modeSel.Selected]
+	n := len([]rune(u.text.Text))
+	u.prefs.SetString("lastText", u.text.Text)
+	u.prefs.SetString("color", u.colorSel.Selected)
+	u.prefs.SetString("mode", u.modeSel.Selected)
+	h, w, _ := u.panel()
+	u.prefs.SetInt("height", h)
+	u.prefs.SetInt("width", w)
+
+	u.sendBtn.Disable()
+	u.progress.SetValue(0)
+	u.progress.Show()
+	u.msg.SetText("Sending…")
+	go func() {
+		err := c.SendText(n, g, mode, func(i, total int) {
+			fyne.Do(func() { u.progress.SetValue(float64(i) / float64(total)) })
+		})
+		if err != nil {
+			u.lostConnection(err)
+			fyne.Do(func() { u.progress.Hide() })
+			return
+		}
+		fyne.Do(func() {
+			u.msg.SetText("Sent ✓")
+			u.progress.Hide()
+			u.sendBtn.Enable()
+		})
+	}()
+}
+
+func (u *ui) saveMessage() {
+	t := strings.TrimSpace(u.text.Text)
+	if t == "" {
+		return
+	}
+	entry := u.colorSel.Selected + "|" + t
+	list := []string{entry}
+	for _, s := range u.saved {
+		if s != entry {
+			list = append(list, s)
+		}
+	}
+	if len(list) > 50 {
+		list = list[:50]
+	}
+	u.saved = list
+	u.prefs.SetStringList("saved", list)
+	u.savedList.Refresh()
 }

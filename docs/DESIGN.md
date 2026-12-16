@@ -79,25 +79,34 @@ So the height must be a multiple of 8.
   markers.
 - **Acks:** after each text chunk we wait up to 1.5 s for any notification, then
   continue anyway. The reference driver does the same and doesn't parse the reply.
-- **Local web UI instead of a native GUI.** It's cross-platform with no GUI toolkit.
-  The security rules:
-  - it listens only on loopback, and refuses `-addr 0.0.0.0`,
-  - Host and Origin checks block DNS-rebinding and cross-site requests from other tabs,
-  - a strict CSP on the page,
-  - request bodies are capped at 64 KB.
-- **A browser-only version is kept as well** (`web/ledcap.html`). It's handy on Android
-  or with Bluefy on iPhone, where a Go binary can't run. Its CSP sets
-  `connect-src 'none'`, so it can't make network requests even if modified by accident.
+- **Native macOS app only, using [Fyne](https://fyne.io).** It started as a CLI with a
+  localhost web UI and a Web Bluetooth page. The user asked for an app that runs only
+  on their MacBook with no web access, so all of that was removed:
+  - no HTTP server, no HTTP client, no HTML,
+  - the GitHub Pages site was deleted.
+- **App bundle.** `scripts/build-mac-app.sh` writes an `Info.plist` with
+  `NSBluetoothAlwaysUsageDescription`, which macOS requires before an app can use
+  CoreBluetooth, and signs the bundle ad-hoc.
+- **Local state only.** Saved messages, colour, effect and panel size go in Fyne
+  preferences, which stay on the Mac.
+- **Threading.** Bluetooth work runs in goroutines. UI updates go back to the main
+  thread via `fyne.Do`.
 
 ## Unknowns
+
+**First real-hardware result (2026-12-16):** the cap advertises as **`iLedHat`**, with a
+32×16 panel and **colour mode 3**. The coolledx-driver docs list only modes 0–2. The
+`iLed` name prefix also matches the iLedClock device in t1m0thyj's gist, which uses
+the program-upload dialect: cmd `02` start + cmd `03` data, CRC32, LZSS and RGB444
+pixels. If CoolLEDX-style text doesn't show, that dialect is the next thing to
+implement.
 
 These haven't been checked on real hardware yet:
 
 1. **The hat's dialect.** The leaflet calls it a "full-colour display hat". If it
    advertises as `CoolLEDU`, `CoolLEDUX` or `CoolLEDM` rather than `CoolLEDX`, the
    upload format may differ: coolledx-driver notes these families use different
-   protocols. The framing and simple commands are likely the same. Check with
-   `ledcap scan`, then `ledcap -v send "A"`.
+   protocols. The framing and simple commands are likely the same. The app shows the name in the Connection panel.
 2. **Colour depth.** The CoolLEDX format is 1 bit per channel (7 colours). If the hat
    reports colour mode 2 (full RGB), it may accept a richer format (the iLedClock
    dialect uses RGB444, LZSS and CRC32). If basic text works, this could be added
@@ -109,6 +118,7 @@ These haven't been checked on real hardware yet:
 
 - Capture real traffic from the official app (Android "Bluetooth HCI snoop log") to
   confirm the hat's dialect and test against it.
+- Implement the iLedClock program-upload dialect (RGB444, LZSS, CRC32) for `iLed*` devices.
 - Images and GIF animations (cmd `03`/`04`). The payload builders already exist in
   `protocol`.
 - Per-word colour markup like `<red>HI <blue>THERE`.
