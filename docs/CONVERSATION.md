@@ -1,0 +1,48 @@
+# How this project started
+
+A record of the conversation that produced this repo (2026-12-16), built with Claude Code.
+
+## The request
+
+> i got this led display cap that shows text, here is the qr code for the manual page,
+> i dont want my text sent outside so i want to build my own, look at the qr and give me an app
+
+A photo of the cap's instruction leaflet was attached. Section 7, "Product App User
+Instructions", says to search for "CoolLED1248" in the App Store. It has a 3-in-1 QR
+code plus separate iOS and Google Play QR codes.
+
+## What was done
+
+1. **Decoded the QR codes** with OpenCV. The iOS code points to
+   `apps.apple.com/cn/app/coolled1248/id1435796557`. That confirmed the cap belongs to
+   the CoolLED1248 app family. The other two codes were too blurry in the photo to
+   decode.
+2. **Researched the Bluetooth protocol.** Two public reverse-engineering efforts were
+   read in detail: coolledx-driver (Python) and the iLedClock gist. Their shared
+   framing (`01 … 03` with byte escaping), the CoolLEDX text and image upload format,
+   and the panel-size field in the advertisement are written up in
+   [DESIGN.md](DESIGN.md).
+3. **First build: a single-file Web Bluetooth page** (now `web/ledcap.html`).
+4. **The user asked: "build it in go".** It was rebuilt as a Go module:
+   - `protocol` package: framing, escaping, chunking, pixel planes, with unit tests
+   - `render` package: text to pixels with the embedded Go Bold font
+   - `ble` package: `tinygo.org/x/bluetooth`
+   - the `ledcap` CLI, with a localhost-only web UI (`ledcap serve`)
+5. **The user asked to save the code, the conversation, a README and the design
+   discussions in this repository.**
+
+## Key decisions and why
+
+| Decision | Reason |
+|---|---|
+| No network code anywhere | This was the user's requirement. Text should only travel over Bluetooth to the cap. |
+| Implement the CoolLEDX dialect | It is the most completely documented, and the one used for scrolling text. |
+| Render text locally to 1-bit RGB | That is the format the CoolLEDX protocol expects (7 colours). |
+| Web UI bound to 127.0.0.1 with Host and Origin checks | Gives a friendly UI without exposing the cap to the network or to other websites. |
+| Keep the browser-only version too | It works on phones (Chrome on Android, Bluefy on iPhone) without installing Go. |
+
+## Open questions at the time of writing
+
+- Not yet tested against the actual hat. Its advertised name (CoolLEDX, CoolLEDU,
+  CoolLEDUX, …) decides whether the text-upload format matches. See
+  [DESIGN.md → Unknowns](DESIGN.md#unknowns).

@@ -1,0 +1,114 @@
+# Design notes
+
+## Goal
+
+Control a CoolLED1248-compatible LED cap without the vendor app, so the text you
+display never leaves your devices. No accounts, analytics, or network calls. The only
+radio traffic is Bluetooth between your computer and the cap.
+
+## Where the protocol came from
+
+The cap's manual (section 7.1) points to the **CoolLED1248** app. The iOS QR code in
+the manual decodes to `https://apps.apple.com/cn/app/coolled1248/id1435796557`. That
+app family has been reverse-engineered in public:
+
+| Source | Covers |
+|---|---|
+| [UpDryTwist/coolledx-driver](https://github.com/UpDryTwist/coolledx-driver) (Python, MIT) | "CoolLEDX" signs: framing, text, image, animation, mode, speed, brightness, on/off, panel size in the advertisement |
+| [t1m0thyj iLedClock gist](https://gist.github.com/t1m0thyj/4445e29c1520ac2764489865ae40da86) | "iLedClock" devices from the same app (v2.7.9): same framing, but a different program-upload format (CRC32, LZSS, RGB444) |
+
+Both use the same Bluetooth service and the same byte framing. That confirms the
+framing is shared across the app family. This project implements the **CoolLEDX**
+dialect because it is the best documented for scrolling text.
+
+## Protocol summary (CoolLEDX dialect)
+
+**GATT:** service `0xFFF0`, characteristic `0xFFF1` (write + notify).
+
+**Advertisement manufacturer data** (company ID stripped):
+`[0..5] MAC · [6] height · [7..8] width (big-endian) · [9] colour mode (0 mono, 1 seven-colour, 2 RGB) · [10] firmware`
+
+**Frame:**
+```
+01 | escape( len_hi len_lo | cmd args... ) | 03
+escape: 01 → 02 05, 02 → 02 06, 03 → 02 07
+```
+Example: brightness 128 → raw `08 80` → frame `01 00 02 06 08 80 03`.
+
+**Commands:**
+
+| cmd | meaning | args |
+|---|---|---|
+| `02` | text upload | chunked (below) |
+| `03` | image upload | chunked |
+| `04` | animation upload | chunked |
+| `06` | effect | 1 static, 2 left, 3 right, 4 up, 5 down, 6 snow, 7 picture, 8 laser |
+| `07` | speed | 0–255 |
+| `08` | brightness | 0–255 |
+| `09` | screen | 1 on, 0 off |
+| `23` | init | `01` |
+
+**Chunked uploads.** The payload is split into 128-byte pieces. Each piece is one frame:
+```
+cmd | 00 | total_len(u16) | chunk_index(u16) | chunk_len(u8) | data | xor
+```
+`xor` is the XOR of every byte after `cmd`. The sender waits for a notification
+before sending the next chunk.
+
+**Text payload:**
+```
+24×00 | text_len(u8) | 80 bytes (0x30 per char, rest 00) | pixel_len(u16) | pixels
+```
+Only the text's length and its pixels are sent, never the characters themselves.
+
+**Pixels:** three 1-bit planes, R then G then B. Each plane is column-major. Within a
+column, every 8 rows make one byte, with the top row in the most significant bit.
+So the height must be a multiple of 8.
+
+## Architecture decisions
+
+- **Go, as asked.** There is one static binary and no runtime to install.
+  `tinygo.org/x/bluetooth` covers macOS (CoreBluetooth), Linux (BlueZ) and Windows
+  (WinRT) with one API.
+- **Rendering happens on your machine.** Text is drawn with the Go Bold TTF, which is
+  embedded in `golang.org/x/image`, so there's no dependency on system fonts. The
+  rendering is thresholded to on/off pixels, and the capital-letter band is centred
+  vertically. Text narrower than the panel is centred horizontally.
+- **Writes are 20-byte pieces, without response, with a 15 ms gap.** That fits the
+  default BLE MTU on every platform. The cap reassembles frames using the 01…03
+  markers.
+- **Acks:** after each text chunk we wait up to 1.5 s for any notification, then
+  continue anyway. The reference driver does the same and doesn't parse the reply.
+- **Local web UI instead of a native GUI.** It's cross-platform with no GUI toolkit.
+  The security rules:
+  - it listens only on loopback, and refuses `-addr 0.0.0.0`,
+  - Host and Origin checks block DNS-rebinding and cross-site requests from other tabs,
+  - a strict CSP on the page,
+  - request bodies are capped at 64 KB.
+- **A browser-only version is kept as well** (`web/ledcap.html`). It's handy on Android
+  or with Bluefy on iPhone, where a Go binary can't run. Its CSP sets
+  `connect-src 'none'`, so it can't make network requests even if modified by accident.
+
+## Unknowns
+
+These haven't been checked on real hardware yet:
+
+1. **The hat's dialect.** The leaflet calls it a "full-colour display hat". If it
+   advertises as `CoolLEDU`, `CoolLEDUX` or `CoolLEDM` rather than `CoolLEDX`, the
+   upload format may differ: coolledx-driver notes these families use different
+   protocols. The framing and simple commands are likely the same. Check with
+   `ledcap scan`, then `ledcap -v send "A"`.
+2. **Colour depth.** The CoolLEDX format is 1 bit per channel (7 colours). If the hat
+   reports colour mode 2 (full RGB), it may accept a richer format (the iLedClock
+   dialect uses RGB444, LZSS and CRC32). If basic text works, this could be added
+   later.
+3. **Panel size.** It's read from the advertisement when present. Otherwise it defaults
+   to 16×32 and can be overridden with `-height`/`-width`.
+
+## Possible next steps
+
+- Capture real traffic from the official app (Android "Bluetooth HCI snoop log") to
+  confirm the hat's dialect and test against it.
+- Images and GIF animations (cmd `03`/`04`). The payload builders already exist in
+  `protocol`.
+- Per-word colour markup like `<red>HI <blue>THERE`.

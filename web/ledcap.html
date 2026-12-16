@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Privacy: this page may not load or send anything over the network. Only Bluetooth to your cap. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>LED Cap — local controller</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --line:#2a2f3a; --text:#e8eaf0; --mute:#8b92a3; --acc:#4da3ff; --bad:#ff6b6b; --ok:#4ade80; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:760px; margin:0 auto; padding:20px 16px 60px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .sub { color:var(--mute); font-size:13px; margin-bottom:18px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:14px; }
+  .card h2 { font-size:14px; margin:0 0 12px; color:var(--mute); font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .row + .row { margin-top:10px; }
+  label { color:var(--mute); font-size:13px; }
+  input[type=text], select, input[type=number] { background:#0c0e12; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:9px 10px; font:inherit; }
+  input[type=text] { flex:1; min-width:200px; font-size:17px; }
+  input[type=number] { width:76px; }
+  input[type=range] { flex:1; min-width:140px; }
+  button { background:#232835; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:9px 14px; font:inherit; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--acc); }
+  button.primary { background:var(--acc); border-color:var(--acc); color:#04111f; font-weight:600; }
+  button:disabled { opacity:.45; cursor:default; }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--bad); display:inline-block; }
+  .dot.on { background:var(--ok); }
+  .swatches { display:flex; gap:6px; }
+  .sw { width:28px; height:28px; border-radius:6px; border:2px solid transparent; cursor:pointer; padding:0; }
+  .sw.sel { border-color:#fff; }
+  #preview { width:100%; image-rendering:pixelated; background:#000; border-radius:8px; display:block; }
+  .previewwrap { overflow-x:auto; background:#000; border-radius:8px; padding:8px; }
+  #log { background:#0a0c10; border:1px solid var(--line); border-radius:8px; height:170px; overflow:auto; font:12px/1.4 ui-monospace,Menlo,monospace; padding:8px; white-space:pre-wrap; color:#b9c0cf; }
+  .saved { display:flex; flex-wrap:wrap; gap:6px; }
+  .chip { background:#0c0e12; border:1px solid var(--line); border-radius:999px; padding:5px 6px 5px 12px; display:flex; gap:6px; align-items:center; font-size:13px; }
+  .chip button { padding:1px 7px; border-radius:999px; font-size:12px; }
+  details summary { cursor:pointer; color:var(--mute); }
+  .warn { color:#ffcc66; font-size:13px; }
+  .small { font-size:12px; color:var(--mute); }
+</style>
+</head>
+<body>
+<main>
+  <h1>LED Cap controller</h1>
+  <div class="sub">Runs entirely on this device. Your text goes over Bluetooth straight to the cap — the page blocks all network access.</div>
+
+  <div id="nobt" class="card warn" hidden>
+    This browser has no Web Bluetooth. Use Chrome or Edge on Mac/Windows/Android, or the “Bluefy” browser on iPhone.
+  </div>
+
+  <div class="card">
+    <h2>Connection</h2>
+    <div class="row">
+      <span class="dot" id="dot"></span>
+      <span id="status">Not connected</span>
+      <span style="flex:1"></span>
+      <button class="primary" id="btnConnect">Connect cap</button>
+      <button id="btnDisconnect" disabled>Disconnect</button>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" id="anyDevice"> Show all Bluetooth devices in picker (if your cap isn't named “CoolLED…”)</label>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Message</h2>
+    <div class="row">
+      <input type="text" id="text" maxlength="250" placeholder="Type your message…" value="HELLO">
+    </div>
+    <div class="row">
+      <label>Color</label>
+      <div class="swatches" id="swatches"></div>
+    </div>
+    <div class="row">
+      <label>Font</label>
+      <select id="font">
+        <option value="bold sans">Bold sans</option>
+        <option value="sans">Sans</option>
+        <option value="mono">Monospace</option>
+        <option value="serif">Serif</option>
+      </select>
+      <label>Size</label><input type="number" id="fontSize" min="5" max="64" value="0" title="0 = fit to display height">
+      <label class="small">(0 = fit height)</label>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <div class="previewwrap" style="flex:1"><canvas id="preview"></canvas></div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="primary" id="btnSend" disabled>Send to cap</button>
+      <button id="btnSave">Save message</button>
+      <span id="progress" class="small"></span>
+    </div>
+    <div class="row"><div class="saved" id="saved"></div></div>
+  </div>
+
+  <div class="card">
+    <h2>Display</h2>
+    <div class="row">
+      <label>Effect</label>
+      <select id="mode">
+        <option value="1">Static</option>
+        <option value="2" selected>Scroll left</option>
+        <option value="3">Scroll right</option>
+        <option value="4">Scroll up</option>
+        <option value="5">Scroll down</option>
+        <option value="6">Snowflake</option>
+        <option value="7">Picture</option>
+        <option value="8">Laser</option>
+      </select>
+      <button class="ctl" id="btnMode" disabled>Apply</button>
+    </div>
+    <div class="row">
+      <label style="width:76px">Speed</label><input type="range" id="speed" min="0" max="255" value="128">
+      <span id="speedV" class="small" style="width:30px">128</span>
+    </div>
+    <div class="row">
+      <label style="width:76px">Brightness</label><input type="range" id="bright" min="1" max="255" value="128">
+      <span id="brightV" class="small" style="width:30px">128</span>
+    </div>
+    <div class="row">
+      <button class="ctl" id="btnOn" disabled>Screen on</button>
+      <button class="ctl" id="btnOff" disabled>Screen off</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <details>
+      <summary>Advanced: panel size, write settings, raw commands, log</summary>
+      <div class="row" style="margin-top:12px">
+        <label>Panel height</label><input type="number" id="panelH" min="8" max="64" step="8" value="16">
+        <label>width</label><input type="number" id="panelW" min="8" max="512" value="32">
+        <span class="small">Height must be a multiple of 8. Read from the cap automatically when possible.</span>
+      </div>
+      <div class="row">
+        <label>GATT write size</label><input type="number" id="writeSize" min="20" max="512" value="20">
+        <label><input type="checkbox" id="waitAck" checked> Wait for cap's reply after each data chunk</label>
+      </div>
+      <div class="row">
+        <input type="text" id="rawHex" placeholder="Raw command hex, e.g. 08 80 (will be framed)" style="font-family:ui-monospace,monospace;font-size:14px">
+        <button class="ctl" id="btnRaw" disabled>Send framed</button>
+      </div>
+      <div class="row"><div id="log" style="flex:1"></div></div>
+    </details>
+  </div>
+  <div class="small">Protocol: CoolLED “X” family (service FFF0 / char FFF1), based on the open-source coolledx-driver reverse-engineering.</div>
+</main>
+
+<script id="proto">
+// ===================== Protocol (no DOM) =====================
+const CMD = { TEXT:0x02, IMAGE:0x03, MODE:0x06, SPEED:0x07, BRIGHT:0x08, SWITCH:0x09, INIT:0x23 };
+
+function u16(n){ return [(n>>8)&0xff, n&0xff]; }
+
+// escape: 01 -> 02 05, 02 -> 02 06, 03 -> 02 07
+function escapeBytes(bytes){
+  const out=[];
+  for (const b of bytes){ if (b>=1 && b<=3){ out.push(0x02, b+4); } else out.push(b); }
+  return out;
+}
+function unescapeBytes(bytes){
+  const out=[];
+  for (let i=0;i<bytes.length;i++){ if (bytes[i]===0x02 && i+1<bytes.length){ out.push(bytes[++i]-4); } else out.push(bytes[i]); }
+  return out;
+}
+// frame = 01 | escape(u16be(len) + raw) | 03
+function frame(raw){ return [0x01, ...escapeBytes([...u16(raw.length), ...raw]), 0x03]; }
+
+function xor(bytes){ let x=0; for (const b of bytes) x^=b; return x; }
+
+// Split a big payload into 128-byte chunks: [cmd][00][total u16][idx u16][len u8][data][xor]
+function chunkPayload(cmd, data, size=128){
+  const chunks=[];
+  for (let i=0, idx=0; i<data.length; i+=size, idx++){
+    const part=data.slice(i,i+size);
+    const body=[0x00, ...u16(data.length), ...u16(idx), part.length, ...part];
+    body.push(xor(body));
+    chunks.push(frame([cmd, ...body]));
+  }
+  return chunks;
+}
+
+// pixels: array of columns? -> we take a function get(x,y) -> [r,g,b] 0/1, plus w,h (h multiple of 8)
+// Planes: R plane, G plane, B plane; column-major; y=0 is MSB of each byte.
+function pixelPlanes(get, w, h){
+  const planes=[[],[],[]];
+  for (let x=0;x<w;x++){
+    const acc=[0,0,0];
+    for (let y=0;y<h;y++){
+      const px=get(x,y);
+      for (let c=0;c<3;c++) acc[c]=((acc[c]<<1)|px[c])&0xff;
+      if (y%8===7){ for (let c=0;c<3;c++){ planes[c].push(acc[c]); acc[c]=0; } }
+    }
+  }
+  return [...planes[0], ...planes[1], ...planes[2]];
+}
+
+// Text payload: 24 zeros, len(text) u8, 80 bytes (0x30 per char), u16 pixel-length, pixel planes
+function textPayload(textLen, pixelBytes){
+  const n=Math.min(textLen,255);
+  const meta=new Array(80).fill(0);
+  for (let i=0;i<Math.min(n,80);i++) meta[i]=0x30;
+  return [...new Array(24).fill(0), n, ...meta, ...u16(pixelBytes.length), ...pixelBytes];
+}
+
+const simple = {
+  brightness: v => frame([CMD.BRIGHT, v&0xff]),
+  speed:      v => frame([CMD.SPEED, v&0xff]),
+  mode:       v => frame([CMD.MODE, v&0xff]),
+  power:      on => frame([CMD.SWITCH, on?1:0]),
+  init:       () => frame([CMD.INIT, 0x01]),
+};
+const hex = a => Array.from(a, b=>b.toString(16).padStart(2,'0')).join(' ');
+if (typeof module!=='undefined') module.exports={escapeBytes,unescapeBytes,frame,xor,chunkPayload,pixelPlanes,textPayload,simple,hex};
+</script>
+
+<script>
+// ===================== UI =====================
+const $ = id => document.getElementById(id);
+const COLORS = [
+  ['#ff0000',[1,0,0]],['#00ff00',[0,1,0]],['#0000ff',[0,0,1]],['#ffff00',[1,1,0]],
+  ['#00ffff',[0,1,1]],['#ff00ff',[1,0,1]],['#ffffff',[1,1,1]],['rainbow',null]
+];
+let color = 6;
+let device=null, chr=null, notifyResolve=null;
+const store = {
+  get(k,d){ try{ return JSON.parse(localStorage.getItem('ledcap.'+k)) ?? d; }catch{ return d; } },
+  set(k,v){ try{ localStorage.setItem('ledcap.'+k, JSON.stringify(v)); }catch{} }
+};
+
+function log(msg){ const el=$('log'); el.textContent += new Date().toLocaleTimeString()+'  '+msg+'\n'; el.scrollTop=el.scrollHeight; }
+
+// ---- swatches
+COLORS.forEach(([c],i)=>{
+  const b=document.createElement('button'); b.className='sw'; b.title=c;
+  b.style.background = c==='rainbow' ? 'linear-gradient(90deg,red,yellow,lime,cyan,blue,magenta)' : c;
+  b.onclick=()=>{ color=i; store.set('color',i); drawSwatches(); render(); };
+  $('swatches').appendChild(b);
+});
+function drawSwatches(){ [...$('swatches').children].forEach((b,i)=>b.classList.toggle('sel',i===color)); }
+
+// ---- render text into 1-bit RGB grid
+const FONTS = { 'bold sans':'bold {s}px system-ui, Arial, sans-serif', 'sans':'{s}px system-ui, Arial, sans-serif',
+  'mono':'bold {s}px ui-monospace, Menlo, monospace', 'serif':'bold {s}px Georgia, serif' };
+const RAINBOW = [[1,0,0],[1,1,0],[0,1,0],[0,1,1],[0,0,1],[1,0,1]];
+let grid=null; // {w,h,get}
+
+function render(){
+  const H = Math.max(8, Math.round(+$('panelH').value/8)*8);
+  const W = Math.max(8, +$('panelW').value);
+  const text = $('text').value;
+  const size = +$('fontSize').value || H;
+  const fontCss = FONTS[$('font').value].replace('{s}', size);
+  const c = document.createElement('canvas'); const ctx=c.getContext('2d', {willReadFrequently:true});
+  ctx.font = fontCss;
+  // per-char widths for rainbow coloring
+  const chars=[...text]; const starts=[]; let x=0;
+  for (const ch of chars){ starts.push(x); x+=ctx.measureText(ch).width; }
+  const textW = Math.max(1, Math.ceil(x));
+  const w = Math.max(W, textW);
+  c.width=w; c.height=H;
+  ctx.font=fontCss; ctx.fillStyle='#000'; ctx.fillRect(0,0,w,H);
+  ctx.fillStyle='#fff'; ctx.textBaseline='middle';
+  const offX = textW < W ? Math.floor((W-textW)/2) : 0;
+  chars.forEach((ch,i)=>ctx.fillText(ch, offX+starts[i], H/2+1));
+  const data = ctx.getImageData(0,0,w,H).data;
+  const charIndexAt = px => { let k=0; for (let i=0;i<starts.length;i++) if (offX+starts[i]<=px) k=i; return k; };
+  const colAt = []; for (let xx=0;xx<w;xx++) colAt.push(COLORS[color][1] || RAINBOW[charIndexAt(xx)%RAINBOW.length]);
+  grid = { w, h:H, get:(xx,yy)=> data[(yy*w+xx)*4] >= 128 ? colAt[xx] : [0,0,0] };
+  drawPreview();
+}
+
+function drawPreview(){
+  const S=6, cv=$('preview'), {w,h}=grid;
+  cv.width=w*S; cv.height=h*S; cv.style.width = Math.max(w*S/2, 100)+'px'; cv.style.maxWidth='none';
+  const ctx=cv.getContext('2d'); ctx.fillStyle='#000'; ctx.fillRect(0,0,cv.width,cv.height);
+  for (let y=0;y<h;y++) for (let x=0;x<w;x++){
+    const [r,g,b]=grid.get(x,y);
+    ctx.fillStyle = (r||g||b) ? `rgb(${r*255},${g*255},${b*255})` : '#151515';
+    ctx.beginPath(); ctx.arc(x*S+S/2, y*S+S/2, S*0.4, 0, 7); ctx.fill();
+  }
+}
+
+// ---- Bluetooth
+const SERVICE = 0xfff0, CHAR = 0xfff1;
+function setConnected(on, name){
+  $('dot').classList.toggle('on',on);
+  $('status').textContent = on ? `Connected: ${name||'cap'}` : 'Not connected';
+  $('btnConnect').disabled=on; $('btnDisconnect').disabled=!on; $('btnSend').disabled=!on;
+  document.querySelectorAll('.ctl').forEach(b=>b.disabled=!on);
+}
+
+async function connect(){
+  try{
+    const opts = $('anyDevice').checked
+      ? { acceptAllDevices:true, optionalServices:[SERVICE] }
+      : { filters:[{namePrefix:'CoolLED'},{namePrefix:'iLed'},{services:[SERVICE]}], optionalServices:[SERVICE] };
+    device = await navigator.bluetooth.requestDevice(opts);
+    log('Selected: '+device.name);
+    device.addEventListener('gattserverdisconnected', ()=>{ log('Disconnected'); chr=null; setConnected(false); });
+    tryReadAdvert(device);
+    const server = await device.gatt.connect();
+    const svc = await server.getPrimaryService(SERVICE);
+    chr = await svc.getCharacteristic(CHAR);
+    const p=chr.properties; log(`FFF1 props: write=${p.write} writeNoResp=${p.writeWithoutResponse} notify=${p.notify}`);
+    if (p.notify){
+      await chr.startNotifications();
+      chr.addEventListener('characteristicvaluechanged', e=>{
+        const v=new Uint8Array(e.target.value.buffer); log('← '+hex(v));
+        if (notifyResolve){ const r=notifyResolve; notifyResolve=null; r(v); }
+      });
+    }
+    setConnected(true, device.name);
+    if (/^CoolLED(U|UX|M|MX|UD)?$/.test(device.name||'') && device.name!=='CoolLEDX')
+      log('Note: this cap reports "'+device.name+'". This app speaks the CoolLEDX protocol; if text looks wrong, tell me the name above.');
+  }catch(e){ log('Connect failed: '+e.message); }
+}
+
+// Chrome can sometimes give us advertisement data (needs a flag on some platforms); panel size lives in manufacturer data.
+async function tryReadAdvert(dev){
+  if (!dev.watchAdvertisements) return;
+  try{
+    const ac=new AbortController();
+    dev.addEventListener('advertisementreceived', ev=>{
+      for (const [, dv] of ev.manufacturerData){
+        const v=new Uint8Array(dv.buffer); log('Advert data: '+hex(v));
+        if (v.length>=11){
+          const h=v[6], w=(v[7]<<8)|v[8];
+          if (h>=8 && h%8===0 && w>=8){ $('panelH').value=h; $('panelW').value=w; store.set('panel',[h,w]); log(`Panel size from cap: ${w}×${h}, color mode ${v[9]}`); render(); }
+        }
+      }
+      ac.abort();
+    }, {once:true});
+    await dev.watchAdvertisements({signal:ac.signal});
+    setTimeout(()=>ac.abort(), 5000);
+  }catch(e){ /* not supported – user can set size manually */ }
+}
+
+const sleep = ms => new Promise(r=>setTimeout(r,ms));
+let busy=Promise.resolve();
+function queue(fn){ busy = busy.then(fn, fn); return busy; }
+
+async function writeFrame(bytes, wantAck){
+  if (!chr) throw new Error('not connected');
+  log('→ '+hex(bytes));
+  const ack = wantAck ? new Promise(r=>{ notifyResolve=r; setTimeout(()=>{ if (notifyResolve===r){ notifyResolve=null; r(null);} }, 1500); }) : null;
+  const size = Math.max(20, +$('writeSize').value||20);
+  const withResp = chr.properties.write;
+  for (let i=0;i<bytes.length;i+=size){
+    const part = new Uint8Array(bytes.slice(i,i+size));
+    if (withResp) await chr.writeValueWithResponse(part);
+    else { await chr.writeValueWithoutResponse(part); await sleep(15); }
+  }
+  if (ack){ const r = await ack; if (!r) log('(no reply from cap — continuing)'); }
+}
+
+function sendSimple(bytes){ return queue(()=>writeFrame(bytes,false).catch(e=>log('Error: '+e.message))); }
+
+async function sendText(){
+  render();
+  const text=$('text').value;
+  const pix = pixelPlanes(grid.get, grid.w, grid.h);
+  const payload = textPayload([...text].length || 1, pix);
+  const chunks = chunkPayload(CMD.TEXT, payload);
+  $('btnSend').disabled=true;
+  await queue(async()=>{
+    try{
+      for (let i=0;i<chunks.length;i++){
+        $('progress').textContent=`Sending ${i+1}/${chunks.length}…`;
+        await writeFrame(chunks[i], $('waitAck').checked);
+      }
+      await writeFrame(simple.mode(+$('mode').value), false);
+      $('progress').textContent='Sent ✓';
+    }catch(e){ $('progress').textContent='Failed: '+e.message; log('Error: '+e.message); }
+  });
+  $('btnSend').disabled=!chr;
+}
+
+// ---- saved messages (localStorage only)
+function drawSaved(){
+  const list=store.get('saved',[]); const el=$('saved'); el.innerHTML='';
+  list.forEach((m,i)=>{
+    const d=document.createElement('div'); d.className='chip';
+    const s=document.createElement('span'); s.textContent=m.text; s.style.cursor='pointer';
+    s.onclick=()=>{ $('text').value=m.text; color=m.color??color; drawSwatches(); render(); };
+    const x=document.createElement('button'); x.textContent='×'; x.title='Delete';
+    x.onclick=()=>{ list.splice(i,1); store.set('saved',list); drawSaved(); };
+    d.append(s,x); el.appendChild(d);
+  });
+}
+
+// ---- wire up
+if (!navigator.bluetooth){ $('nobt').hidden=false; $('btnConnect').disabled=true; }
+const [ph,pw]=store.get('panel',[16,32]); $('panelH').value=ph; $('panelW').value=pw;
+color=store.get('color',6); drawSwatches();
+$('btnConnect').onclick=connect;
+$('btnDisconnect').onclick=()=>device?.gatt.disconnect();
+$('btnSend').onclick=sendText;
+$('btnSave').onclick=()=>{ const t=$('text').value.trim(); if(!t) return; const l=store.get('saved',[]); l.unshift({text:t,color}); store.set('saved',l.slice(0,30)); drawSaved(); };
+['text','font','fontSize'].forEach(id=>$(id).addEventListener('input',render));
+['panelH','panelW'].forEach(id=>$(id).addEventListener('change',()=>{ store.set('panel',[+$('panelH').value,+$('panelW').value]); render(); }));
+$('text').addEventListener('keydown',e=>{ if(e.key==='Enter' && chr) sendText(); });
+$('btnMode').onclick=()=>sendSimple(simple.mode(+$('mode').value));
+$('speed').oninput=e=>$('speedV').textContent=e.target.value;
+$('speed').onchange=e=>sendSimple(simple.speed(+e.target.value));
+$('bright').oninput=e=>$('brightV').textContent=e.target.value;
+$('bright').onchange=e=>sendSimple(simple.brightness(+e.target.value));
+$('btnOn').onclick=()=>sendSimple(simple.power(true));
+$('btnOff').onclick=()=>sendSimple(simple.power(false));
+$('btnRaw').onclick=()=>{ const b=($('rawHex').value.match(/[0-9a-f]{2}/gi)||[]).map(h=>parseInt(h,16)); if(b.length) sendSimple(frame(b)); };
+drawSaved(); render();
+</script>
+</body>
+</html>
