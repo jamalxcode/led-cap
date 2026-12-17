@@ -12,8 +12,8 @@ import (
 )
 
 func TestAllShows(t *testing.T) {
-	if len(Presets) != 25 {
-		t.Fatalf("%d presets, want 25", len(Presets))
+	if len(Presets) != 45 {
+		t.Fatalf("%d presets, want 45", len(Presets))
 	}
 	seen := map[string]bool{}
 	for _, size := range [][2]int{{32, 16}, {48, 16}, {64, 16}, {96, 16}, {32, 32}, {64, 32}, {16, 8}} {

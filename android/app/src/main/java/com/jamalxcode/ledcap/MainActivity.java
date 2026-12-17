@@ -269,13 +269,11 @@ public class MainActivity extends AppCompatActivity implements BleCap.Listener {
         partyName.setText(prefs.getString("partyName", ""));
         partyAge.setText(prefs.getString("partyAge", ""));
         GridLayout anims = findViewById(R.id.party_anims), banners = findViewById(R.id.party_banners);
-        String[] icons = {"🎂", "🕯️", "🎈", "🎊", "🎆", "🎁", "❤️", "✨", "⏱️", "🌈", "🎉", "🌟", "🪩", "😉", "🧁", "🎵", "💌",
-                "🎂", "🎈", "⭐", "🎉", "🙌", "👑", "🧁", "💖"};
         LayoutInflater inf = getLayoutInflater();
         for (int i = 0; i < Ledcap.partyCount(); i++) {
             GridLayout g = Ledcap.partyIsBanner(i) ? banners : anims;
             MaterialButton pb = (MaterialButton) inf.inflate(R.layout.party_button, g, false);
-            pb.setText((i < icons.length ? icons[i] + "  " : "") + Ledcap.partyTitle(i));
+            pb.setText(Ledcap.partyIcon(i) + "  " + Ledcap.partyTitle(i));
             int k = i;
             pb.setOnClickListener(v -> showParty(k));
             GridLayout.LayoutParams lp = new GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f));

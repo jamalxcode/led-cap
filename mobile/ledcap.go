@@ -192,6 +192,9 @@ func PartyCount() int { return len(party.Presets) }
 // PartyID of show i.
 func PartyID(i int) string { return party.Presets[i].ID }
 
+// PartyIcon of show i: an emoji for its button.
+func PartyIcon(i int) string { return party.Presets[i].Icon }
+
 // PartyTitle of show i, for its button.
 func PartyTitle(i int) string { return party.Presets[i].Title }
 

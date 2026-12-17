@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"image/color"
 	"math/rand/v2"
 	"sync/atomic"
@@ -53,7 +54,7 @@ func (u *ui) buildPartyCard() fyne.CanvasObject {
 	surprise.Importance = widget.HighImportance
 	p.buttons = append(p.buttons, surprise)
 
-	return pageView("Birthday Party", "25 ready-made shows. One click and it's on the cap.",
+	return pageView("Birthday Party", fmt.Sprintf("%d ready-made shows. One click and it's on the cap.", len(party.Presets)),
 		container.NewVBox(
 			group(form(
 				widget.NewLabel("Name:"), p.name,

@@ -107,3 +107,8 @@ code plus separate iOS and Google Play QR codes.
     shortcuts, a Settings window, the system font and accent colour. The Android
     app moves to Material 3: dynamic colour, a top app bar, bottom navigation, a
     floating action button, chips, dropdowns and snackbars. Released as v1.4.0.
+21. **"i like the birthday messages and graphics, add to it 20 more fun birthday
+    related choices"** 13 more animations (piñata, age candles, bubbles, party
+    hat, sparklers, raining presents, party lights, spotlight, ice cream, balloon
+    pop, raining hearts, rocket, name in lights) and 7 more scrolling messages,
+    for 45 in all. Released as v1.5.0.

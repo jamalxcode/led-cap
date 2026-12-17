@@ -193,7 +193,7 @@ Both confirmed working on the iLedHat (2026-12-16).
 
 ## Birthday party shows
 
-- **`party/` is shared Go code**, so Mac and Android get the same 25 shows.
+- **`party/` is shared Go code**, so Mac and Android get the same 45 shows. Each preset carries an emoji icon that the Android buttons use; the Mac buttons are text only, since Fyne can't draw colour emoji.
   Everything is drawn in code for the panel's size: pixel-art sprites
   (designed for 16-high panels and scaled up on taller ones), a 3×5 pixel font
   that fits two lines on a 16-high cap, and the app's normal font for big text.

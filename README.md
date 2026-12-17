@@ -74,7 +74,7 @@ Security → Bluetooth.
 
 ![Every party show on a 32×16 cap, three moments each](docs/party.png)
 
-The **Birthday Party** page (the **Party** tab on Android) has 25 ready-made shows. Tap one and it's on the cap,
+The **Birthday Party** page (the **Party** tab on Android) has 45 ready-made shows. Tap one and it's on the cap,
 or tap **Surprise me** for a random one. Fill in a name and an age (both optional)
 and the scrolling messages use them. Everything is drawn in the app for your
 cap's screen size: pixel art, animations, no downloads.
@@ -109,6 +109,32 @@ Scrolling messages:
 23. **Birthday royalty**: crowns and "ALL HAIL SARA!"
 24. **Cake time!**: cupcakes
 25. **Thanks for coming**: hearts, for the end of the party
+
+Added in 1.5, more animations:
+
+26. **Piñata**: a striped piñata swings, gets hit and bursts into candy
+27. **Age candles**: one flickering candle per year on a sprinkled cake (as many as fit)
+28. **Bubbles**: bubbles float up, wobble and pop
+29. **Party hat**: a bouncing striped hat with a pompom
+30. **Sparklers**: sparklers fizzing with flying sparks
+31. **Raining presents**: little gifts falling from the sky
+32. **Party lights**: two strings of chasing coloured bulbs
+33. **Spotlight on name**: a spotlight sweeps across the name, then it lights up in rainbow
+34. **Ice cream stack**: two scoops and a cherry drop onto a cone
+35. **Balloon pop**: a balloon inflates and pops into confetti and "POP!"
+36. **Raining hearts**: falling hearts
+37. **Rocket ride**: a rocket zooms through the stars
+38. **Name in lights**: the name inside a border of chasing marquee bulbs
+
+And more scrolling messages:
+
+39. **Best day ever!**
+40. **Level up!**: "LEVEL UP! AGE 7 UNLOCKED!"
+41. **Another year of awesome**: "ANOTHER YEAR OF AWESOME SARA!"
+42. **Make some noise!**: with music notes
+43. **Happy Birthday in 5 languages**: English, Spanish, French, German, Italian
+44. **Party crew**: "SARA'S PARTY CREW!"
+45. **Keep calm and eat cake**
 
 The Speed slider sets how fast messages scroll.
 
@@ -209,7 +235,7 @@ and you can change it in Settings.
 | `session/` | The conversation with a cap: reply framing, uploads with acks, both dialects. Shared by Mac and Android; tested against a simulated cap. |
 | `ble/` | Mac Bluetooth: scan and connect, using `tinygo.org/x/bluetooth` (CoreBluetooth). |
 | `update/` | Mac Check for Updates: reads the latest GitHub release, verifies and installs the Mac app. (Android: `android/…/Updater.java`.) |
-| `party/` | The 25 birthday shows: pixel art, a 3×5 font, animations and banners. |
+| `party/` | The 45 birthday shows: pixel art, a 3×5 font, animations and banners. |
 | `mobile/` | Go API for the Android app (`gomobile bind`). |
 | `android/` | Android app (Java, no extra libraries): Bluetooth, screen, text drawing. |
 | `scripts/build-android.sh` | Builds `dist/LEDCap.apk`. |

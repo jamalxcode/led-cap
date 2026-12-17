@@ -28,12 +28,12 @@ func TestTextAndPicture(t *testing.T) {
 }
 
 func TestParty(t *testing.T) {
-	if PartyCount() != 25 {
+	if PartyCount() != 45 {
 		t.Fatal(PartyCount())
 	}
 	for i := 0; i < PartyCount(); i++ {
 		s, err := BuildParty(PartyID(i), "Sara", "7", 16, 32)
-		if err != nil || s.PreviewFrames() == 0 || len(s.PreviewPNG(0)) == 0 {
+		if err != nil || s.PreviewFrames() == 0 || len(s.PreviewPNG(0)) == 0 || PartyIcon(i) == "" {
 			t.Fatal(PartyID(i), err)
 		}
 	}
