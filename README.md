@@ -50,6 +50,48 @@ The first time you press **Connect cap**, macOS asks whether LED Cap may use
 Bluetooth. Click Allow. You can change this later in System Settings → Privacy &
 Security → Bluetooth.
 
+## Birthday party
+
+![Every party show on a 32×16 cap, three moments each](docs/party.png)
+
+The **Birthday party** card has 25 ready-made shows. Tap one and it's on the cap,
+or tap **Surprise me** for a random one. Fill in a name and an age (both optional)
+and the scrolling messages use them. Everything is drawn in the app for your
+cap's screen size: pixel art, animations, no downloads.
+
+Animations:
+
+1. **Birthday cake**: three candles with flickering flames, plus sparkles
+2. **Blow out the candles**: flames flicker, go out in smoke, then "YAY!" with confetti
+3. **Balloons**: colourful balloons float up and sway
+4. **Confetti**: falling coloured confetti
+5. **Fireworks**: rockets launch and burst
+6. **Surprise gift**: a box wobbles, the lid pops and a heart rises out
+7. **Heartbeat**: a beating heart
+8. **Age in lights**: the age in big rainbow digits with twinkles
+9. **Countdown 5…1**: big numbers, then fireworks
+10. **Rainbow waves**: moving rainbow stripes
+11. **Party popper**: the popper bursts streamers across the screen
+12. **Starry night**: twinkling stars and a shooting star
+13. **Disco floor**: colour tiles that change to the beat
+14. **Winking smiley**: a smiley that winks, then grins
+15. **Cupcake**: a cupcake with a candle and colour-changing sprinkles
+16. **Dance bars**: a bouncing equaliser
+17. **Happy Birthday card**: "HAPPY / BIRTHDAY" on two lines with chasing lights
+
+Scrolling messages:
+
+18. **Happy Birthday + name**: cake, "HAPPY BIRTHDAY SARA!" in rainbow, cake
+19. **Name is age!**: balloons and "SARA IS 7!" (or "I'M 7 TODAY!")
+20. **Make a wish**: stars and sparkles
+21. **Let's party!**: party poppers and confetti
+22. **Hip hip hooray!**
+23. **Birthday royalty**: crowns and "ALL HAIL SARA!"
+24. **Cake time!**: cupcakes
+25. **Thanks for coming**: hearts, for the end of the party
+
+The Speed slider sets how fast messages scroll.
+
 ## Android
 
 ![The Android app: message with colour emoji, LED preview](docs/android.png)
@@ -122,6 +164,7 @@ and you can change it there.
 | `render/` | Text → pixels (Go Bold font, or macOS CoreText for emoji and other scripts); pictures and GIFs → scaled frames. |
 | `session/` | The conversation with a cap: reply framing, uploads with acks, both dialects. Shared by Mac and Android; tested against a simulated cap. |
 | `ble/` | Mac Bluetooth: scan and connect, using `tinygo.org/x/bluetooth` (CoreBluetooth). |
+| `party/` | The 25 birthday shows: pixel art, a 3×5 font, animations and banners. |
 | `mobile/` | Go API for the Android app (`gomobile bind`). |
 | `android/` | Android app (Java, no extra libraries): Bluetooth, screen, text drawing. |
 | `scripts/build-android.sh` | Builds `dist/LEDCap.apk`. |

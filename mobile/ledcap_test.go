@@ -26,3 +26,15 @@ func TestTextAndPicture(t *testing.T) {
 		t.Fatal("panel")
 	}
 }
+
+func TestParty(t *testing.T) {
+	if PartyCount() != 25 {
+		t.Fatal(PartyCount())
+	}
+	for i := 0; i < PartyCount(); i++ {
+		s, err := BuildParty(PartyID(i), "Sara", "7", 16, 32)
+		if err != nil || s.PreviewFrames() == 0 || len(s.PreviewPNG(0)) == 0 {
+			t.Fatal(PartyID(i), err)
+		}
+	}
+}

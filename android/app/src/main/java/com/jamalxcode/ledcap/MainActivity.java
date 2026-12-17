@@ -29,6 +29,7 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.GridLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -43,6 +44,7 @@ import com.jamalxcode.ledcap.core.ledcap.Image;
 import com.jamalxcode.ledcap.core.ledcap.Ledcap;
 import com.jamalxcode.ledcap.core.ledcap.Panel;
 import com.jamalxcode.ledcap.core.ledcap.Picture;
+import com.jamalxcode.ledcap.core.ledcap.Show;
 
 import org.json.JSONArray;
 
@@ -85,6 +87,13 @@ public class MainActivity extends Activity implements BleCap.Listener {
     private int picGen;
     private byte[] picBytes;
     private int panelH = 16, panelW = 32;
+    private EditText partyName, partyAge;
+    private TextView partyInfo;
+    private ImageView partyPreview;
+    private Bitmap[] partyFrames;
+    private Show partyShow;
+    private int partyGen;
+    private volatile boolean partyBusy;
 
     // ------------------------------------------------------------------ layout
 
@@ -151,6 +160,44 @@ public class MainActivity extends Activity implements BleCap.Listener {
         m.addView(progress);
         msg = small("");
         m.addView(msg);
+
+        // birthday party
+        LinearLayout pt = card(root, "Birthday party");
+        pt.addView(small("25 ready-made shows. One tap and it's on the cap. Name and age are used by the scrolling messages."));
+        partyName = new EditText(this);
+        partyName.setHint("Name (optional)");
+        partyName.setSingleLine(true);
+        partyName.setText(prefs.getString("partyName", ""));
+        partyAge = new EditText(this);
+        partyAge.setHint("Age");
+        partyAge.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        partyAge.setMinEms(3);
+        partyAge.setText(prefs.getString("partyAge", ""));
+        LinearLayout nameRow = row(partyName, partyAge);
+        partyName.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        pt.addView(nameRow);
+        partyPreview = ledView();
+        pt.addView(hscroll(partyPreview));
+        partyInfo = small("Tap a show. Not connected? Tapping still previews it here.");
+        pt.addView(partyInfo);
+        pt.addView(button("🎲 Surprise me", true, v -> showParty((int) (Math.random() * Ledcap.partyCount()))));
+        pt.addView(sectionLabel("Animations"));
+        GridLayout anims = grid();
+        pt.addView(anims);
+        pt.addView(sectionLabel("Scrolling messages"));
+        GridLayout banners = grid();
+        pt.addView(banners);
+        String[] icons = {"🎂", "🕯️", "🎈", "🎊", "🎆", "🎁", "❤️", "✨", "⏱️", "🌈", "🎉", "🌟", "🪩", "😉", "🧁", "🎵", "💌",
+                "🎂", "🎈", "⭐", "🎉", "🙌", "👑", "🧁", "💖"};
+        for (int i = 0; i < Ledcap.partyCount(); i++) {
+            int k = i;
+            Button pb = button((i < icons.length ? icons[i] + " " : "") + Ledcap.partyTitle(i), false, v -> showParty(k));
+            pb.setTextSize(13);
+            GridLayout.LayoutParams lp = new GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f));
+            lp.width = 0;
+            lp.setMargins(dp(2), dp(2), dp(2), dp(2));
+            (Ledcap.partyIsBanner(i) ? banners : anims).addView(pb, lp);
+        }
 
         // picture
         LinearLayout pc = card(root, "Picture");
@@ -410,6 +457,81 @@ public class MainActivity extends Activity implements BleCap.Listener {
                 return true;
             });
             savedBox.addView(t);
+        }
+    }
+
+    // ------------------------------------------------------------------ birthday party
+
+    private GridLayout grid() {
+        GridLayout g = new GridLayout(this);
+        g.setColumnCount(2);
+        return g;
+    }
+
+    private TextView sectionLabel(String t) {
+        TextView v = label(t, 14);
+        v.setTypeface(Typeface.DEFAULT_BOLD);
+        v.setPadding(0, dp(10), 0, dp(4));
+        return v;
+    }
+
+    private void showParty(int i) {
+        String name = partyName.getText().toString(), age = partyAge.getText().toString();
+        prefs.edit().putString("partyName", name).putString("partyAge", age).apply();
+        String title = Ledcap.partyTitle(i);
+        final Show show;
+        try {
+            show = Ledcap.buildParty(Ledcap.partyID(i), name, age, panelH, panelW);
+        } catch (Exception e) {
+            partyInfo.setText(e.getMessage());
+            return;
+        }
+        partyShow = show;
+        int n = (int) show.previewFrames();
+        partyFrames = new Bitmap[n];
+        for (int k = 0; k < n; k++) {
+            byte[] png = show.previewPNG(k);
+            partyFrames[k] = BitmapFactory.decodeByteArray(png, 0, png.length);
+        }
+        animateParty(++partyGen, 0);
+
+        Cap c = ble.cap();
+        if (c == null) {
+            partyInfo.setText(title + ": preview only. Connect the cap to show it.");
+            return;
+        }
+        if (partyBusy) {
+            partyInfo.setText("Still sending the last one…");
+            return;
+        }
+        partyBusy = true;
+        partyInfo.setText("Sending " + title + "…");
+        progress.setProgress(0);
+        progress.setVisibility(View.VISIBLE);
+        int sp = speed.getProgress();
+        worker.execute(() -> {
+            String result;
+            try {
+                c.sendShow(show, sp, (d, t) -> main.post(() -> progress.setProgress((int) (100 * d / Math.max(t, 1)))));
+                result = title + " is on the cap ✓";
+            } catch (Exception e) {
+                onLog(title + " failed: " + e.getMessage());
+                result = title + " failed: " + e.getMessage();
+            }
+            partyBusy = false;
+            String r = result;
+            main.post(() -> {
+                partyInfo.setText(r);
+                progress.setVisibility(View.GONE);
+            });
+        });
+    }
+
+    private void animateParty(int gen, int i) {
+        if (gen != partyGen || partyFrames == null || partyFrames.length == 0) return;
+        showBitmap(partyPreview, partyFrames[i]);
+        if (partyFrames.length > 1) {
+            main.postDelayed(() -> animateParty(gen, (i + 1) % partyFrames.length), Math.max(partyShow.previewDelay(i), 20));
         }
     }
 

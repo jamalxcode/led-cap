@@ -77,3 +77,14 @@ code plus separate iOS and Google Play QR codes.
 - Resolved: the `iLedHat` needs the iLed program-upload dialect, with the effect set in
   the graffiti item's mode byte. CoolLEDX-style text does nothing on it. See
   [DESIGN.md → Unknowns](DESIGN.md#unknowns).
+16. **"update the github readme with the apk link and the mac link to download"**
+    GitHub release v1.0.0 has `LEDCap.apk` and `LEDCap-mac.zip`. The README links
+    to `releases/latest/download/…`, so the links always get the newest version.
+17. **"add custom graphics and images and text that can be used for a birthday
+    party, that can be shown through 1 push of a button for different
+    variations, suggest 25 ideas"** The new `party` package has 25 shows: 17
+    animations (cake, candles blown out, balloons, confetti, fireworks, gift,
+    heartbeat, age, countdown, rainbow, popper, stars, disco, smiley, cupcake,
+    dance bars, card) and 8 scrolling banners with name and age. The Birthday
+    party card in both apps sends any of them with one tap, and Surprise me picks
+    one at random.

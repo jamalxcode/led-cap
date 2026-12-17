@@ -186,6 +186,24 @@ Both confirmed working on the iLedHat (2026-12-16).
 - **Checked in the emulator:** launch, layout, colour emoji rendering, and
   choosing and animating a GIF. Bluetooth itself needs a real phone.
 
+## Birthday party shows
+
+- **`party/` is shared Go code**, so Mac and Android get the same 25 shows.
+  Everything is drawn in code for the panel's size: pixel-art sprites
+  (designed for 16-high panels and scaled up on taller ones), a 3×5 pixel font
+  that fits two lines on a 16-high cap, and the app's normal font for big text.
+- **Animations** are up to 32 frames, built as one iLed animation item
+  (`Show.Send` → `SendPicture`). Each fits well under the size the cap refused
+  before (tests check below 40 KB for a 32×16 panel). If a bigger panel's cap
+  refuses one anyway, the session halves the frames.
+- **Scrolling messages** are one wide picture: sprites and words placed side by
+  side. The cap scrolls them itself (graffiti item with the scroll mode), the
+  same way as text, so they're small and smooth.
+- **One tap:** the button builds the show for the current panel size and the
+  name and age, previews it, and sends it when a cap is connected. On Android,
+  names are drawn with the Go font, so use Latin letters there. On the Mac,
+  emoji and any script work.
+
 ## Possible next steps
 
 - Capture real traffic from the official app (Android "Bluetooth HCI snoop log") to

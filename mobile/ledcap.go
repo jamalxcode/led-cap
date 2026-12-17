@@ -9,6 +9,7 @@ import (
 	"errors"
 	"image/png"
 
+	"github.com/jamalxcode/led-cap/party"
 	"github.com/jamalxcode/led-cap/protocol"
 	"github.com/jamalxcode/led-cap/render"
 	"github.com/jamalxcode/led-cap/session"
@@ -181,4 +182,53 @@ func pngOf(f protocol.Frame444) []byte {
 	var b bytes.Buffer
 	png.Encode(&b, render.LEDPreview(f, 8))
 	return b.Bytes()
+}
+
+// --- birthday party shows ---
+
+// PartyCount is the number of ready-made party shows.
+func PartyCount() int { return len(party.Presets) }
+
+// PartyID of show i.
+func PartyID(i int) string { return party.Presets[i].ID }
+
+// PartyTitle of show i, for its button.
+func PartyTitle(i int) string { return party.Presets[i].Title }
+
+// PartyIsBanner reports whether show i is a scrolling message (uses name and age).
+func PartyIsBanner(i int) bool { return party.Presets[i].Banner }
+
+// Show is a built party show.
+type Show struct {
+	s      party.Show
+	panelW int
+	prev   []protocol.Frame444
+	delays []int
+}
+
+// BuildParty builds show id for the panel, personalised with name and age (both optional).
+func BuildParty(id, name, age string, height, width int) (*Show, error) {
+	s, err := party.Build(id, party.Params{Name: name, Age: age, W: width, H: height})
+	if err != nil {
+		return nil, err
+	}
+	f, d := s.Preview(width)
+	return &Show{s: s, panelW: width, prev: f, delays: d}, nil
+}
+
+// PreviewFrames is the number of preview frames (banners are previewed scrolling).
+func (s *Show) PreviewFrames() int { return len(s.prev) }
+
+// PreviewDelay of preview frame i in ms.
+func (s *Show) PreviewDelay(i int) int { return s.delays[i] }
+
+// PreviewPNG draws preview frame i as LEDs.
+func (s *Show) PreviewPNG(i int) []byte { return pngOf(s.prev[i]) }
+
+// SendShow puts a party show on the cap.
+func (c *Cap) SendShow(s *Show, speed int, p Progress) error {
+	if s == nil {
+		return errors.New("no show")
+	}
+	return s.s.Send(c.s, s.panelW, clamp(speed), progressFn(p))
 }

@@ -63,6 +63,7 @@ type ui struct {
 	logScroll   *container.Scroll
 	logLines    []string
 	picture     picture
+	party       partyCard
 }
 
 func main() {
@@ -204,10 +205,11 @@ func (u *ui) build() {
 			container.NewVBox(container.NewHBox(widget.NewLabel("Protocol"), u.protoSel, copyLog), u.logScroll)))
 
 	picCard := u.buildPictureCard()
+	partyCard := u.buildPartyCard()
 	u.needsCap = []fyne.Disableable{u.sendBtn, u.picture.sendBtn, bright, speed, onBtn, offBtn}
 	u.setConnected(false)
 
-	u.w.SetContent(container.NewVScroll(container.NewVBox(conn, message, picCard, display, saved, adv, layout.NewSpacer())))
+	u.w.SetContent(container.NewVScroll(container.NewVBox(conn, message, partyCard, picCard, display, saved, adv, layout.NewSpacer())))
 	u.refreshPreview()
 }
 
