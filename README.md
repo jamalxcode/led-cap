@@ -4,8 +4,9 @@ For **macOS** and **Android**.
 
 Native apps, written in Go, that control the full-colour LED display cap that ships
 with the **CoolLED1248** phone app. Your text goes from your Mac or Android phone
-straight to the cap over Bluetooth. No web page, no web server, no cloud: the Mac app
-has no network code, and the Android app has no Internet permission.
+straight to the cap over Bluetooth. No web page, no web server, no cloud. The Mac
+app goes online only when you click **Check for Updates**, and the Android app has
+no Internet permission.
 
 ![The app: a connection panel, a message box with a live LED preview, colour, effect, and display controls](docs/screenshot.jpg)
 
@@ -32,6 +33,12 @@ xattr -dr com.apple.quarantine "/Applications/LED Cap.app"
 
 Allow Bluetooth when asked. Close the CoolLED1248 app on your phone first, so the
 cap is free to connect.
+
+**Updating the Mac app:** choose **Help → Check for Updates…** (or the button under
+**Version and updates** at the bottom of the window). If there's a newer release it
+shows what's new; **Update and restart** downloads it, checks it, replaces the app
+and reopens it. You only need to do the Gatekeeper step above once: updates
+installed this way open straight away.
 
 ## Build from source (Mac)
 
@@ -151,8 +158,13 @@ and you can change it there.
 
 ## Privacy
 
-- The app has no HTTP client, no web server and no embedded web page.
-- It uses only Bluetooth LE, and only to the cap.
+- The app has no web server and no embedded web page.
+- Your text, pictures and settings go only over Bluetooth LE, and only to the cap.
+- The one network feature is **Check for Updates**, and it runs only when you
+  click it. It reads the public release list of this repository on GitHub and
+  downloads the Mac zip from there. It sends nothing about you or your cap. The
+  download must match its published SHA-256, be LED Cap
+  (`com.jamalxcode.ledcap`) and have an intact signature, or it isn't installed.
 - Saved messages and settings stay in the app's local preferences.
 
 ## Layout
@@ -164,11 +176,12 @@ and you can change it there.
 | `render/` | Text → pixels (Go Bold font, or macOS CoreText for emoji and other scripts); pictures and GIFs → scaled frames. |
 | `session/` | The conversation with a cap: reply framing, uploads with acks, both dialects. Shared by Mac and Android; tested against a simulated cap. |
 | `ble/` | Mac Bluetooth: scan and connect, using `tinygo.org/x/bluetooth` (CoreBluetooth). |
+| `update/` | Check for Updates: reads the latest GitHub release, verifies and installs the Mac app. |
 | `party/` | The 25 birthday shows: pixel art, a 3×5 font, animations and banners. |
 | `mobile/` | Go API for the Android app (`gomobile bind`). |
 | `android/` | Android app (Java, no extra libraries): Bluetooth, screen, text drawing. |
 | `scripts/build-android.sh` | Builds `dist/LEDCap.apk`. |
-| `scripts/build-mac-app.sh` | Builds and signs `LED Cap.app`, with the Bluetooth usage description macOS requires. |
+| `scripts/build-mac-app.sh` | Builds and signs `LED Cap.app` (version from `VERSION`), with the Bluetooth usage description macOS requires; also writes `LEDCap-mac.zip` and its `.sha256` for releases. |
 | `docs/` | Design notes and the conversation this project came from. |
 
 ```bash

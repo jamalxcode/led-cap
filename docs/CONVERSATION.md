@@ -88,3 +88,8 @@ code plus separate iOS and Google Play QR codes.
     dance bars, card) and 8 scrolling banners with name and age. The Birthday
     party card in both apps sends any of them with one tap, and Surprise me picks
     one at random.
+18. **"i need an update command on the macos app so i can update form there"**
+    Help → Check for Updates… in the Mac app (plus a button under Version and
+    updates). It goes online only when clicked, reads the latest GitHub release,
+    and if it's newer it downloads the Mac zip, checks its SHA-256, bundle ID and
+    signature, replaces the app and relaunches it. Released as v1.2.0.

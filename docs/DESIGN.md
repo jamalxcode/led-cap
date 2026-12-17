@@ -3,8 +3,9 @@
 ## Goal
 
 Control a CoolLED1248-compatible LED cap without the vendor app, so the text you
-display never leaves your devices. No accounts, analytics, or network calls. The only
-radio traffic is Bluetooth between your computer and the cap.
+display never leaves your devices. No accounts or analytics. Your content only
+travels over Bluetooth between your device and the cap. The single exception to "no
+network" is the Mac app's user-initiated update check (see below).
 
 ## Where the protocol came from
 
@@ -203,6 +204,32 @@ Both confirmed working on the iLedHat (2026-12-16).
   name and age, previews it, and sends it when a cap is connected. On Android,
   names are drawn with the Go font, so use Latin letters there. On the Mac,
   emoji and any script work.
+
+## Mac updates
+
+- **Only on request.** Help → Check for Updates (and a button under Version and
+  updates). There's no background or startup check, so the app never goes online
+  unless you click.
+- **What it contacts.** `api.github.com/repos/jamalxcode/led-cap/releases/latest`
+  for the newest tag and its assets. Downloads are accepted only from
+  `github.com/jamalxcode/led-cap/releases/download/`. No text, settings or
+  device info is sent.
+- **Checks before installing.**
+  1. The zip's SHA-256 must match the release's `LEDCap-mac.zip.sha256`.
+  2. The bundle ID must be `com.jamalxcode.ledcap`.
+  3. `codesign --verify --deep --strict` must pass.
+  The checksum guards against corrupt downloads. It isn't a separate trust
+  anchor: both files come from the same release.
+- **Swap.**
+  1. Unpack next to the installed app, on the same volume.
+  2. Rename the old bundle aside, then rename the new one into place. If the
+     second rename fails, put the old one back.
+  3. Relaunch with a detached `sh` that waits for the old process to exit and
+     then `open`s the app.
+  If the folder isn't writable, the new app is revealed in Finder to drag over.
+  Files fetched by Go aren't quarantined, so Gatekeeper doesn't block the update.
+- **Version.** `VERSION` goes into the binary (`-X main.version`) and into
+  `Info.plist`. A `go run` build is "dev" and never updates itself.
 
 ## Possible next steps
 

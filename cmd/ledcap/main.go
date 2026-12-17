@@ -1,5 +1,7 @@
 // Command ledcap is a native macOS app that controls a CoolLED-family LED cap
-// over Bluetooth. It has no network code: text goes only from this Mac to the cap.
+// over Bluetooth. Text goes only from this Mac to the cap. The one network
+// feature is Help > Check for Updates, which reads this app's public GitHub
+// releases when the user clicks it (see package update).
 package main
 
 import (
@@ -70,6 +72,7 @@ func main() {
 	a := app.NewWithID("com.jamalxcode.ledcap")
 	u := &ui{a: a, w: a.NewWindow("LED Cap"), prefs: a.Preferences()}
 	u.build()
+	u.buildMenu()
 	u.w.Resize(fyne.NewSize(640, 720))
 	u.w.SetOnClosed(func() {
 		u.mu.Lock()
@@ -202,7 +205,8 @@ func (u *ui) build() {
 			container.NewHBox(widget.NewLabel("Height"), sized(u.heightEntry), widget.NewLabel("Width"), sized(u.widthEntry),
 				widget.NewLabel("height must be a multiple of 8"))),
 		widget.NewAccordionItem("Protocol and Bluetooth log",
-			container.NewVBox(container.NewHBox(widget.NewLabel("Protocol"), u.protoSel, copyLog), u.logScroll)))
+			container.NewVBox(container.NewHBox(widget.NewLabel("Protocol"), u.protoSel, copyLog), u.logScroll)),
+		widget.NewAccordionItem("Version and updates", u.updateRow()))
 
 	picCard := u.buildPictureCard()
 	partyCard := u.buildPartyCard()
