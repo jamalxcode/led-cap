@@ -66,7 +66,7 @@ func (u *ui) checkForUpdates() {
 }
 
 func (u *ui) offerUpdate(rel update.Release) {
-	notes := strings.TrimSpace(rel.Notes)
+	notes := strings.TrimSpace(strings.NewReplacer("**", "", "`", "").Replace(rel.Notes))
 	if len(notes) > 600 {
 		notes = notes[:600] + "…"
 	}

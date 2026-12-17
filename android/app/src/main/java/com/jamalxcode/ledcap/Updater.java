@@ -83,7 +83,7 @@ final class Updater {
     }
 
     private void offer(Release r, String mine) {
-        String notes = r.notes == null ? "" : r.notes.trim();
+        String notes = r.notes == null ? "" : r.notes.replace("**", "").replace("`", "").trim();
         if (notes.length() > 600) notes = notes.substring(0, 600) + "…";
         new AlertDialog.Builder(a)
                 .setTitle("Update LED Cap")
