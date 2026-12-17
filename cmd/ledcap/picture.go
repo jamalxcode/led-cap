@@ -39,21 +39,15 @@ type picture struct {
 
 func (u *ui) buildPictureCard() fyne.CanvasObject {
 	p := &u.picture
-	p.info = widget.NewLabel("Choose a PNG, JPEG or GIF, or drop one on this window.")
-	p.info.Wrapping = fyne.TextWrapWord
-	choose := widget.NewButtonWithIcon("Choose picture…", theme.FolderOpenIcon(), u.choosePicture)
+	p.info = caption("No picture chosen. Choose one, or drop a PNG, JPEG or GIF on this window.")
+	choose := widget.NewButtonWithIcon("Choose…", theme.FolderOpenIcon(), u.choosePicture)
 	p.fitSel = widget.NewSelect(fitNames, func(string) { u.renderPicture() })
 	p.fitSel.SetSelectedIndex(u.prefs.IntWithFallback("fit", 0))
 	p.modeSel = widget.NewSelect(modeNames, nil)
 	p.modeSel.SetSelected("Static")
 
-	p.preview = canvas.NewImageFromImage(image.NewRGBA(image.Rect(0, 0, 1, 1)))
-	p.preview.FillMode = canvas.ImageFillOriginal
-	p.preview.ScaleMode = canvas.ImageScalePixels
-	box := container.NewHScroll(container.NewStack(canvas.NewRectangle(color.Black), p.preview))
-	box.SetMinSize(fyne.NewSize(560, 140))
-
-	p.sendBtn = widget.NewButtonWithIcon("Send picture", theme.MailSendIcon(), u.sendPicture)
+	p.preview = newLEDImage()
+	p.sendBtn = widget.NewButtonWithIcon("Send to Cap", theme.MailSendIcon(), u.sendPicture)
 	p.sendBtn.Importance = widget.HighImportance
 
 	u.w.SetOnDropped(func(_ fyne.Position, uris []fyne.URI) {
@@ -62,12 +56,18 @@ func (u *ui) buildPictureCard() fyne.CanvasObject {
 		}
 	})
 
-	return widget.NewCard("Picture", "PNG, JPEG or animated GIF, scaled to the cap's screen", container.NewVBox(
-		container.NewHBox(choose, widget.NewLabel("Size"), p.fitSel),
-		p.info,
-		box,
-		container.NewHBox(p.sendBtn, widget.NewLabel("Effect (still pictures)"), p.modeSel),
-	))
+	return pageView("Picture", "PNG, JPEG or animated GIF, scaled to the cap's screen.",
+		container.NewVBox(
+			group(form(
+				widget.NewLabel("Picture:"), container.NewHBox(choose),
+				widget.NewLabel("Size:"), container.NewHBox(p.fitSel),
+				widget.NewLabel("Effect:"), container.NewHBox(p.modeSel, caption("for still pictures")),
+			)),
+			section("Preview"),
+			ledBox(p.preview),
+			p.info,
+		),
+		p.sendBtn)
 }
 
 func (u *ui) choosePicture() {

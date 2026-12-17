@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:minHeight="56dp" android:gravity="center_vertical"
+    android:background="?attr/selectableItemBackground"
+    android:paddingStart="16dp" android:orientation="horizontal">
+    <TextView android:id="@+id/saved_text" android:layout_width="0dp" android:layout_height="wrap_content"
+        android:layout_weight="1" android:textAppearance="?attr/textAppearanceBodyLarge"
+        android:maxLines="2" android:ellipsize="end" />
+    <com.google.android.material.button.MaterialButton android:id="@+id/saved_delete"
+        style="@style/Widget.Material3.Button.IconButton"
+        android:layout_width="48dp" android:layout_height="48dp"
+        android:contentDescription="Delete" app:icon="@drawable/ic_delete"
+        xmlns:app="http://schemas.android.com/apk/res-auto" />
+</LinearLayout>

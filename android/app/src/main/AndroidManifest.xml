@@ -16,7 +16,7 @@
         android:label="LED Cap"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
-        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        android:theme="@style/Theme.LEDCap">
         <activity
             android:name=".MainActivity"
             android:exported="true"

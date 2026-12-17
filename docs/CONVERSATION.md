@@ -101,3 +101,9 @@ code plus separate iOS and Google Play QR codes.
     `REQUEST_INSTALL_PACKAGES` permissions, used only by that button. The
     README now opens with the latest-release download links and a version badge.
     Released as v1.3.0.
+20. **"have the mac app follow macos gui standards and layouts, for the android
+    app , give it a modern look but follow android gui standards and layouts"**
+    The Mac app gets a sidebar, toolbar, grouped forms, real menus with standard
+    shortcuts, a Settings window, the system font and accent colour. The Android
+    app moves to Material 3: dynamic colour, a top app bar, bottom navigation, a
+    floating action button, chips, dropdowns and snackbars. Released as v1.4.0.

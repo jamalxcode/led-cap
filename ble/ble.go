@@ -1,3 +1,5 @@
+//go:build !uishots
+
 // Package ble talks to the cap over Bluetooth LE (service FFF0, characteristic FFF1).
 package ble
 

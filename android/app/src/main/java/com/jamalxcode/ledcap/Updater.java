@@ -1,9 +1,7 @@
 package com.jamalxcode.ledcap;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.PendingIntent;
-import android.app.ProgressDialog;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
@@ -12,6 +10,13 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.appcompat.app.AlertDialog;
+
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.progressindicator.CircularProgressIndicator;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -62,7 +67,7 @@ final class Updater {
 
     void check() {
         if (!busy.compareAndSet(false, true)) return;
-        ProgressDialog p = spinner("Checking for updates…");
+        AlertDialog p = spinner("Checking for updates…");
         net.execute(() -> {
             try {
                 Release r = latest();
@@ -85,7 +90,7 @@ final class Updater {
     private void offer(Release r, String mine) {
         String notes = r.notes == null ? "" : r.notes.replace("**", "").replace("`", "").trim();
         if (notes.length() > 600) notes = notes.substring(0, 600) + "…";
-        new AlertDialog.Builder(a)
+        new MaterialAlertDialogBuilder(a)
                 .setTitle("Update LED Cap")
                 .setMessage("Version " + r.version + " is available (you have " + mine + ").\n\n" + notes)
                 .setPositiveButton("Update", (d, w) -> install(r))
@@ -95,7 +100,7 @@ final class Updater {
 
     private void install(Release r) {
         if (!a.getPackageManager().canRequestPackageInstalls()) {
-            new AlertDialog.Builder(a)
+            new MaterialAlertDialogBuilder(a)
                     .setTitle("Allow updates")
                     .setMessage("Android needs your OK for LED Cap to install its own updates. Turn on \"Allow from this source\" for LED Cap, come back and tap Update again.")
                     .setPositiveButton("Open settings", (d, w) -> a.startActivity(new Intent(
@@ -105,7 +110,7 @@ final class Updater {
             return;
         }
         if (!busy.compareAndSet(false, true)) return;
-        ProgressDialog p = spinner("Downloading " + r.version + "…");
+        AlertDialog p = spinner("Downloading " + r.version + "…");
         net.execute(() -> {
             try {
                 if (r.apkUrl == null || r.sumUrl == null) throw new Exception("release " + r.version + " has no Android download yet");
@@ -119,7 +124,7 @@ final class Updater {
                 PackageInfo pi = a.getPackageManager().getPackageArchiveInfo(f.getPath(), 0);
                 if (pi == null || !a.getPackageName().equals(pi.packageName))
                     throw new Exception("the download isn't LED Cap");
-                main.post(() -> p.setMessage("Installing…"));
+                main.post(() -> ((TextView) p.findViewById(android.R.id.text1)).setText("Installing…"));
                 commit(f);
                 main.post(() -> { p.dismiss(); busy.set(false); });
             } catch (Exception e) {
@@ -242,20 +247,30 @@ final class Updater {
         return s.toString();
     }
 
-    @SuppressWarnings("deprecation")
-    private ProgressDialog spinner(String msg) {
-        ProgressDialog p = new ProgressDialog(a);
-        p.setMessage(msg);
-        p.setCancelable(false);
+    /** A small "working…" dialog with a Material progress spinner. */
+    private AlertDialog spinner(String msg) {
+        float d = a.getResources().getDisplayMetrics().density;
+        LinearLayout row = new LinearLayout(a);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setPadding((int) (24 * d), (int) (24 * d), (int) (24 * d), (int) (8 * d));
+        CircularProgressIndicator spin = new CircularProgressIndicator(a);
+        spin.setIndeterminate(true);
+        TextView t = new TextView(a);
+        t.setId(android.R.id.text1);
+        t.setText(msg);
+        t.setPadding((int) (20 * d), 0, 0, 0);
+        row.addView(spin);
+        row.addView(t);
+        AlertDialog p = new MaterialAlertDialogBuilder(a).setView(row).setCancelable(false).create();
         p.show();
         return p;
     }
 
     private void info(String title, String msg) {
-        new AlertDialog.Builder(a).setTitle(title).setMessage(msg).setPositiveButton("OK", null).show();
+        new MaterialAlertDialogBuilder(a).setTitle(title).setMessage(msg).setPositiveButton("OK", null).show();
     }
 
-    private void fail(ProgressDialog p, String msg) {
+    private void fail(AlertDialog p, String msg) {
         main.post(() -> { p.dismiss(); busy.set(false); info("Update", msg); });
     }
 }

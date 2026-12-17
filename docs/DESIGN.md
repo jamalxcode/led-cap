@@ -184,8 +184,10 @@ Both confirmed working on the iLedHat (2026-12-16).
   `REQUEST_INSTALL_PACKAGES`, which only Check for updates uses (see below).
   Until 1.2 there was no `INTERNET` permission at all. It was added in 1.3 at the
   user's request for in-app updates.
-- **Dependencies:** plain Java on platform APIs, with no AndroidX and no Kotlin.
-  This keeps the APK simple and the build reliable.
+- **Dependencies:** Java, no Kotlin. Until 1.3 it used only platform APIs. From
+  1.4 it uses Material Components and AndroidX AppCompat, so the UI can follow
+  Material 3 (see "App layouts" below). Neither adds a permission or any network
+  use.
 - **Checked in the emulator:** launch, layout, colour emoji rendering, and
   choosing and animating a GIF. Bluetooth itself needs a real phone.
 
@@ -209,8 +211,8 @@ Both confirmed working on the iLedHat (2026-12-16).
 
 ## Mac updates
 
-- **Only on request.** Help → Check for Updates (and a button under Version and
-  updates). There's no background or startup check, so the app never goes online
+- **Only on request.** LED Cap → Check for Updates… (and Check Now in
+  Settings). There's no background or startup check, so the app never goes online
   unless you click.
 - **What it contacts.** `api.github.com/repos/jamalxcode/led-cap/releases/latest`
   for the newest tag and its assets. Downloads are accepted only from
@@ -254,6 +256,45 @@ Both confirmed working on the iLedHat (2026-12-16).
   copy).
 - **Signing.** The APKs are debug-signed with this Mac's debug keystore. Updates
   only install if each release is built with the same keystore.
+
+## App layouts (1.4)
+
+The user asked for the Mac app to follow macOS conventions, and for Android to
+look modern while following Android's.
+
+**Mac (Fyne).**
+- A sidebar (Message, Birthday Party, Picture, Saved Messages, Display), a toolbar
+  with a status dot and one Connect/Disconnect button, and a status bar with
+  upload progress. Each page has a bold title, grouped boxes with right-aligned
+  form labels, and its main action at the bottom right, as in System Settings.
+- Real menus with standard shortcuts: File (Save ⌘S, Open Picture ⌘O, Send ⌘↩),
+  Edit, Cap (Connect ⌘K, Disconnect ⇧⌘K, screen on/off), View (pages ⌘1–5,
+  Bluetooth Log ⌥⌘L), Help. About, Check for Updates… and Settings… (⌘,) are in
+  the app menu. Settings and the log are separate windows.
+- `theme.go` uses macOS colours and sizes (13 pt text), the system accent colour
+  (read through cgo from `NSColor.controlAccentColor`), and the system font
+  SF Pro, loaded from `/System/Library/Fonts` at run time and not shipped.
+- SF is a variable font and Fyne can't pick its bold weight, so headings are
+  marked with a private text style and drawn with Fyne's bold font. Everything
+  else, buttons included, uses SF regular, as macOS does.
+- Fyne can't add items to the app menu, so `appmenu_darwin.m` adds Check for
+  Updates… after About and renames About to "About LED Cap".
+- `go test -tags uishots ./cmd/ledcap -run TestWindowShots` renders every page in
+  light and dark to `$UI_SHOTS`. The `uishots` tag swaps in a stand-in `ble`
+  package, because tinygo bluetooth creates a CoreBluetooth manager at start-up
+  and macOS kills a test binary that has no Bluetooth permission.
+
+**Android (Material 3).**
+- `Theme.Material3.DayNight` with dynamic colour (Material You), edge to edge.
+- A top app bar (status as the subtitle, a Bluetooth connect button, a ⋮ menu
+  with Check for updates, Bluetooth log, About), bottom navigation (Message,
+  Party, Picture, Settings), and an extended floating action button for the
+  page's main action (Connect, then Send; Surprise me on Party).
+- Outlined text fields, exposed dropdown menus instead of spinners, filter chips
+  with colour swatches, a Material switch, sliders, tonal buttons, cards on
+  Settings, snackbars with Undo for deleting a saved message, and Material
+  dialogs for updates and the log.
+- Layouts are XML (`res/layout`), with Material icons as vector drawables.
 
 ## Possible next steps
 

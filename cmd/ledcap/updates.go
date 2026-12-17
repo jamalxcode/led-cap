@@ -11,7 +11,6 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
-	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/jamalxcode/led-cap/update"
@@ -21,21 +20,6 @@ import (
 var version = "dev"
 
 var updating atomic.Bool
-
-func (u *ui) buildMenu() {
-	check := fyne.NewMenuItem("Check for Updates…", u.checkForUpdates)
-	about := fyne.NewMenuItem("About LED Cap", func() {
-		dialog.ShowInformation("LED Cap", "Version "+version+"\n\nControls your LED cap over Bluetooth.\nYour text only ever goes from this Mac to the cap.", u.w)
-	})
-	u.w.SetMainMenu(fyne.NewMainMenu(fyne.NewMenu("Help", check, about)))
-}
-
-func (u *ui) updateRow() fyne.CanvasObject {
-	btn := widget.NewButtonWithIcon("Check for updates", theme.DownloadIcon(), u.checkForUpdates)
-	note := widget.NewLabel("Version " + version + ". Checking contacts GitHub only when you click; nothing of yours is sent.")
-	note.Wrapping = fyne.TextWrapWord
-	return container.NewBorder(nil, nil, nil, btn, note)
-}
 
 func (u *ui) checkForUpdates() {
 	if !updating.CompareAndSwap(false, true) {

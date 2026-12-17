@@ -1,7 +1,6 @@
 package main
 
 import (
-	"image"
 	"image/color"
 	"math/rand/v2"
 	"sync/atomic"
@@ -30,19 +29,13 @@ type partyCard struct {
 func (u *ui) buildPartyCard() fyne.CanvasObject {
 	p := &u.party
 	p.name = widget.NewEntry()
-	p.name.SetPlaceHolder("Name (optional)")
+	p.name.SetPlaceHolder("Optional")
 	p.name.SetText(u.prefs.String("partyName"))
 	p.age = widget.NewEntry()
-	p.age.SetPlaceHolder("Age")
+	p.age.SetPlaceHolder("Optional")
 	p.age.SetText(u.prefs.String("partyAge"))
-	p.info = widget.NewLabel("Tap a show to put it on the cap. Not connected? Tapping still previews it here.")
-	p.info.Wrapping = fyne.TextWrapWord
-
-	p.preview = canvas.NewImageFromImage(image.NewRGBA(image.Rect(0, 0, 1, 1)))
-	p.preview.FillMode = canvas.ImageFillOriginal
-	p.preview.ScaleMode = canvas.ImageScalePixels
-	box := container.NewHScroll(container.NewStack(canvas.NewRectangle(color.Black), p.preview))
-	box.SetMinSize(fyne.NewSize(560, 140))
+	p.info = caption("Click a show to put it on the cap. Without a cap it's previewed here.")
+	p.preview = newLEDImage()
 
 	var anims, banners []fyne.CanvasObject
 	for _, pr := range party.Presets {
@@ -54,21 +47,28 @@ func (u *ui) buildPartyCard() fyne.CanvasObject {
 			anims = append(anims, b)
 		}
 	}
-	surprise := widget.NewButtonWithIcon("Surprise me", theme.MediaReplayIcon(), func() {
+	surprise := widget.NewButtonWithIcon("Surprise Me", theme.MediaReplayIcon(), func() {
 		u.showParty(party.Presets[rand.IntN(len(party.Presets))])
 	})
 	surprise.Importance = widget.HighImportance
 	p.buttons = append(p.buttons, surprise)
 
-	return widget.NewCard("Birthday party", "25 ready-made shows: one tap and it's on the cap", container.NewVBox(
-		container.NewGridWithColumns(3, p.name, p.age, surprise),
-		box,
-		p.info,
-		widget.NewLabelWithStyle("Animations", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
-		container.NewGridWithColumns(3, anims...),
-		widget.NewLabelWithStyle("Scrolling messages (use the name and age above)", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
-		container.NewGridWithColumns(3, banners...),
-	))
+	return pageView("Birthday Party", "25 ready-made shows. One click and it's on the cap.",
+		container.NewVBox(
+			group(form(
+				widget.NewLabel("Name:"), p.name,
+				widget.NewLabel("Age:"), container.NewGridWrap(fyne.NewSize(80, p.age.MinSize().Height), p.age),
+			)),
+			section("Preview"),
+			ledBox(p.preview),
+			p.info,
+			section("Animations"),
+			group(container.NewGridWithColumns(3, anims...)),
+			section("Scrolling Messages"),
+			caption("These use the name and age above."),
+			group(container.NewGridWithColumns(3, banners...)),
+		),
+		surprise)
 }
 
 func (u *ui) showParty(pr party.Preset) {

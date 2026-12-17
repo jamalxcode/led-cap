@@ -21,7 +21,7 @@ text goes from your Mac or Android phone straight to the cap over Bluetooth. No 
 page, no web server, no cloud. Both apps go online only when you tap **Check for
 updates**.
 
-![The app: a connection panel, a message box with a live LED preview, colour, effect, and display controls](docs/screenshot.jpg)
+![The Mac app: sidebar, toolbar, message page with style options and a live LED preview](docs/screenshot.jpg)
 
 ## Install
 
@@ -42,13 +42,13 @@ cap is free to connect.
 
 ## Updating
 
-- **Mac:** choose **Help → Check for Updates…** (or the button under **Version and
-  updates** at the bottom of the window). If there's a newer release it shows
+- **Mac:** choose **LED Cap → Check for Updates…** (or **Check Now** in
+  **Settings…**). If there's a newer release it shows
   what's new; **Update and restart** downloads it, checks it, replaces the app
   and reopens it. You only need the Gatekeeper step above once: updates
   installed this way open straight away.
-- **Android:** tap **Check for updates** in the **Version and updates** card at
-  the bottom. If there's a newer release, tap **Update**. The first time, Android
+- **Android:** tap **⋮ → Check for updates** (or **Check for updates** on the
+  **Settings** tab). If there's a newer release, tap **Update**. The first time, Android
   asks you to allow LED Cap to install apps ("Allow from this source"). Then
   Android's installer asks you to confirm and updates the app. Updating works
   from 1.3.0 on; older Android versions need the APK above once.
@@ -74,7 +74,7 @@ Security → Bluetooth.
 
 ![Every party show on a 32×16 cap, three moments each](docs/party.png)
 
-The **Birthday party** card has 25 ready-made shows. Tap one and it's on the cap,
+The **Birthday Party** page (the **Party** tab on Android) has 25 ready-made shows. Tap one and it's on the cap,
 or tap **Surprise me** for a random one. Fill in a name and an age (both optional)
 and the scrolling messages use them. Everything is drawn in the app for your
 cap's screen size: pixel art, animations, no downloads.
@@ -114,7 +114,7 @@ The Speed slider sets how fast messages scroll.
 
 ## Android
 
-![The Android app: message with colour emoji, LED preview](docs/android.png)
+![The Android app: Material 3 message page with LED preview, colour chips and bottom navigation](docs/android.png)
 
 The Android app uses the same Go core, compiled with `gomobile`. A small Java shell
 does phone Bluetooth and draws text with Android's own fonts, so emoji and every
@@ -138,36 +138,53 @@ Gradle. The script finds them in the usual Homebrew and Android Studio places.
 
 On the phone:
 
-- **Connect cap** asks for the "Nearby devices" permission once.
-- Everything else works as on the Mac: message, colour, effect, pictures, GIFs,
-  brightness, speed, saved messages and the Bluetooth log.
+The app follows Material 3: it takes its colours from your wallpaper (Material
+You) and follows the phone's light or dark mode.
+
+- The bottom bar switches between **Message**, **Party**, **Picture** and
+  **Settings**.
+- The round button at the bottom right does the page's main job: **Connect**
+  until the cap is connected, then **Send** (or **Surprise me** on the Party tab).
+  The first connect asks for the "Nearby devices" permission once.
+- The Bluetooth icon at the top connects or disconnects. The **⋮** menu has
+  **Check for updates**, **Bluetooth log** and **About**.
+- **Settings** has brightness, speed, screen on/off, the panel size and protocol.
 - You can also **share** a picture from your gallery to LED Cap.
 
 ## Use (Mac)
 
 1. Switch the cap on and **fully close the CoolLED1248 phone app**. The cap accepts
    only one Bluetooth connection at a time.
-2. Click **Connect cap**. The app finds the cap and reads its panel size.
+The app is laid out like other Mac apps: a sidebar with **Message**, **Birthday
+Party**, **Picture**, **Saved Messages** and **Display**, a toolbar with the
+connection status and **Connect** button, and the usual menus. It uses the system
+font and follows your accent colour and light or dark mode.
+
+2. Click **Connect** (⌘K). The app finds the cap and reads its panel size.
 3. Type a message. Pick a colour (or rainbow) and an effect. The preview shows exactly
    which LEDs will light.
-4. Click **Send to cap**, or press Return.
-5. **Pictures:** click **Choose picture…**, or drop a PNG, JPEG or GIF on the window.
+4. Click **Send to Cap**, or press Return or ⌘↩.
+5. **Pictures:** on the **Picture** page click **Choose…** (or File → Open
+   Picture…, ⌘O), or drop a PNG, JPEG or GIF on the window.
    Pick how it fills the screen: whole picture, fill and crop, or fit the height
-   (wide pictures can scroll). Then click **Send picture**. Animated GIFs play on the
+   (wide pictures can scroll). Then click **Send to Cap**. Animated GIFs play on the
    cap; long ones are thinned to 32 frames to fit its memory.
 6. **Emoji and other scripts:** type them in the message (for example `I ❤️ YOU 😀`).
    Characters the built-in font doesn't have are drawn with macOS's own fonts, so
    emoji show in their real colours and Arabic text is shaped correctly.
-7. Use the sliders for brightness and speed, and the buttons for screen on/off.
-   **Save** keeps a message in the list below. That list is stored only on this Mac,
-   in the app's preferences.
+7. The **Display** page has brightness, speed and screen on/off (also in the **Cap**
+   menu). **Save Message** (⌘S) keeps a message on the **Saved Messages** page,
+   stored only on this Mac in the app's preferences.
+8. **Settings…** (⌘,) has the panel size, the protocol and updates. ⌘1–⌘5 switch
+   pages.
 
 ## If nothing shows on the cap
 
-Open **Protocol and Bluetooth log** at the bottom of the window. It shows every packet
-sent and every reply from the cap. **Copy log** puts it on the clipboard. The protocol
+Choose **View → Bluetooth Log** (⌥⌘L) on the Mac, or **⋮ → Bluetooth log** on
+Android. It shows every packet
+sent and every reply from the cap. **Copy** puts it on the clipboard. The protocol
 is chosen automatically from the cap's name (`iLed…` → iLed, `CoolLED…` → CoolLEDX),
-and you can change it there.
+and you can change it in Settings.
 
 ## Privacy
 
