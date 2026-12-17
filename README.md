@@ -1,23 +1,29 @@
 # LED Cap
 
-For **macOS** and **Android**.
+## Download the latest version
 
-Native apps, written in Go, that control the full-colour LED display cap that ships
-with the **CoolLED1248** phone app. Your text goes from your Mac or Android phone
-straight to the cap over Bluetooth. No web page, no web server, no cloud. The Mac
-app goes online only when you click **Check for Updates**, and the Android app has
-no Internet permission.
-
-![The app: a connection panel, a message box with a live LED preview, colour, effect, and display controls](docs/screenshot.jpg)
-
-## Download
+[![Latest release](https://img.shields.io/github/v/release/jamalxcode/led-cap?label=latest&style=for-the-badge)](https://github.com/jamalxcode/led-cap/releases/latest)
 
 | | |
 |---|---|
-| **Android** (12 or newer) | [LEDCap.apk](https://github.com/jamalxcode/led-cap/releases/latest/download/LEDCap.apk) |
-| **Mac** (Apple Silicon) | [LEDCap-mac.zip](https://github.com/jamalxcode/led-cap/releases/latest/download/LEDCap-mac.zip) |
+| **Android** (12 or newer) | **[⬇ LEDCap.apk](https://github.com/jamalxcode/led-cap/releases/latest/download/LEDCap.apk)** |
+| **Mac** (Apple Silicon) | **[⬇ LEDCap-mac.zip](https://github.com/jamalxcode/led-cap/releases/latest/download/LEDCap-mac.zip)** |
 
-All versions are on the [Releases](https://github.com/jamalxcode/led-cap/releases) page.
+These links always give you the newest release. Older versions are on the
+[Releases](https://github.com/jamalxcode/led-cap/releases) page. Once installed,
+both apps can update themselves (see [Updating](#updating)).
+
+---
+
+Native apps for **macOS** and **Android**, written in Go, that control the
+full-colour LED display cap that ships with the **CoolLED1248** phone app. Your
+text goes from your Mac or Android phone straight to the cap over Bluetooth. No web
+page, no web server, no cloud. Both apps go online only when you tap **Check for
+updates**.
+
+![The app: a connection panel, a message box with a live LED preview, colour, effect, and display controls](docs/screenshot.jpg)
+
+## Install
 
 **Android:** open the APK on your phone. Android asks you to allow installing
 apps from your browser or file manager the first time.
@@ -34,11 +40,18 @@ xattr -dr com.apple.quarantine "/Applications/LED Cap.app"
 Allow Bluetooth when asked. Close the CoolLED1248 app on your phone first, so the
 cap is free to connect.
 
-**Updating the Mac app:** choose **Help → Check for Updates…** (or the button under
-**Version and updates** at the bottom of the window). If there's a newer release it
-shows what's new; **Update and restart** downloads it, checks it, replaces the app
-and reopens it. You only need to do the Gatekeeper step above once: updates
-installed this way open straight away.
+## Updating
+
+- **Mac:** choose **Help → Check for Updates…** (or the button under **Version and
+  updates** at the bottom of the window). If there's a newer release it shows
+  what's new; **Update and restart** downloads it, checks it, replaces the app
+  and reopens it. You only need the Gatekeeper step above once: updates
+  installed this way open straight away.
+- **Android:** tap **Check for updates** in the **Version and updates** card at
+  the bottom. If there's a newer release, tap **Update**. The first time, Android
+  asks you to allow LED Cap to install apps ("Allow from this source"). Then
+  Android's installer asks you to confirm and updates the app. Updating works
+  from 1.3.0 on; older Android versions need the APK above once.
 
 ## Build from source (Mac)
 
@@ -105,8 +118,8 @@ The Speed slider sets how fast messages scroll.
 
 The Android app uses the same Go core, compiled with `gomobile`. A small Java shell
 does phone Bluetooth and draws text with Android's own fonts, so emoji and every
-script work. The app has **no Internet permission**, so Android itself keeps it
-offline.
+script work. The Internet permission is used only by **Check for updates**, when
+you tap it.
 
 It needs Android 12 or newer. Build it with:
 
@@ -160,11 +173,13 @@ and you can change it there.
 
 - The app has no web server and no embedded web page.
 - Your text, pictures and settings go only over Bluetooth LE, and only to the cap.
-- The one network feature is **Check for Updates**, and it runs only when you
-  click it. It reads the public release list of this repository on GitHub and
-  downloads the Mac zip from there. It sends nothing about you or your cap. The
-  download must match its published SHA-256, be LED Cap
-  (`com.jamalxcode.ledcap`) and have an intact signature, or it isn't installed.
+- The one network feature is **Check for updates**, and it runs only when you
+  click or tap it. It reads the public release list of this repository on GitHub
+  and downloads the Mac zip or the APK from there. It sends nothing about you or
+  your cap. The download must match its published SHA-256 and be LED Cap
+  (`com.jamalxcode.ledcap`), or it isn't installed. On the Mac its signature
+  is checked too. On Android, the system installer checks the signature and asks
+  you to confirm.
 - Saved messages and settings stay in the app's local preferences.
 
 ## Layout
@@ -176,7 +191,7 @@ and you can change it there.
 | `render/` | Text → pixels (Go Bold font, or macOS CoreText for emoji and other scripts); pictures and GIFs → scaled frames. |
 | `session/` | The conversation with a cap: reply framing, uploads with acks, both dialects. Shared by Mac and Android; tested against a simulated cap. |
 | `ble/` | Mac Bluetooth: scan and connect, using `tinygo.org/x/bluetooth` (CoreBluetooth). |
-| `update/` | Check for Updates: reads the latest GitHub release, verifies and installs the Mac app. |
+| `update/` | Mac Check for Updates: reads the latest GitHub release, verifies and installs the Mac app. (Android: `android/…/Updater.java`.) |
 | `party/` | The 25 birthday shows: pixel art, a 3×5 font, animations and banners. |
 | `mobile/` | Go API for the Android app (`gomobile bind`). |
 | `android/` | Android app (Java, no extra libraries): Bluetooth, screen, text drawing. |

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- No INTERNET permission: Android itself blocks this app from the network. -->
+<!-- INTERNET is used only by "Check for updates" (Updater.java), and only when tapped.
+     REQUEST_INSTALL_PACKAGES lets the app hand its own update to Android's installer. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
@@ -8,6 +9,8 @@
         android:usesPermissionFlags="neverForLocation"
         tools:targetApi="s" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:label="LED Cap"
@@ -29,5 +32,10 @@
                 <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
+        <receiver android:name=".UpdateReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="com.jamalxcode.ledcap.UPDATE_DONE" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

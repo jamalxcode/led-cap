@@ -2,6 +2,11 @@ plugins {
     id 'com.android.application'
 }
 
+// Version from the repo's VERSION file (override with -PledcapVersion=x.y.z).
+def ledcapVersion = (project.findProperty('ledcapVersion') ?: new File(rootDir, '../VERSION').text).trim()
+def vp = ledcapVersion.tokenize('.').collect { it as int }
+while (vp.size() < 3) vp << 0
+
 android {
     namespace 'com.jamalxcode.ledcap'
     compileSdk 35
@@ -10,8 +15,8 @@ android {
         applicationId 'com.jamalxcode.ledcap'
         minSdk 31
         targetSdk 35
-        versionCode 1
-        versionName '1.0'
+        versionCode vp[0] * 10000 + vp[1] * 100 + vp[2]
+        versionName ledcapVersion
     }
 
     compileOptions {

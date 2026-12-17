@@ -179,9 +179,11 @@ Both confirmed working on the iLedHat (2026-12-16).
   `FrameFromRGBA`, the same sharpening step the Mac's CoreText path uses.
 - **Pictures:** PNG, JPEG and GIF are decoded in Go. HEIC and WebP are decoded by
   Android, re-encoded as PNG, and then passed to Go.
-- **Privacy:** the manifest declares only `BLUETOOTH_SCAN` (with
-  `neverForLocation`) and `BLUETOOTH_CONNECT`. There's no `INTERNET` permission,
-  so Android blocks all network access.
+- **Privacy:** the manifest declares `BLUETOOTH_SCAN` (with
+  `neverForLocation`) and `BLUETOOTH_CONNECT`, plus `INTERNET` and
+  `REQUEST_INSTALL_PACKAGES`, which only Check for updates uses (see below).
+  Until 1.2 there was no `INTERNET` permission at all. It was added in 1.3 at the
+  user's request for in-app updates.
 - **Dependencies:** plain Java on platform APIs, with no AndroidX and no Kotlin.
   This keeps the APK simple and the build reliable.
 - **Checked in the emulator:** launch, layout, colour emoji rendering, and
@@ -230,6 +232,28 @@ Both confirmed working on the iLedHat (2026-12-16).
   Files fetched by Go aren't quarantined, so Gatekeeper doesn't block the update.
 - **Version.** `VERSION` goes into the binary (`-X main.version`) and into
   `Info.plist`. A `go run` build is "dev" and never updates itself.
+
+## Android updates
+
+- **Same rules as the Mac.** It runs only when you tap the button, contacts the
+  same GitHub release API, and accepts downloads only from this repository's
+  release downloads.
+- **Checks.**
+  1. `LEDCap.apk` must match `LEDCap.apk.sha256`.
+  2. `getPackageArchiveInfo` must report the package `com.jamalxcode.ledcap`.
+- **Install.** The APK goes to Android's `PackageInstaller` session
+  (`UpdateReceiver` gets the status). Android shows its own confirmation, and
+  refuses any APK not signed with the same key as the installed app. The first
+  update needs "Allow from this source" for LED Cap; the app offers a button to
+  that settings page.
+- **Plain Java.** The HTTP code uses `HttpURLConnection` rather than Go: Go's
+  resolver on Android has no `/etc/resolv.conf` to read.
+- **Version.** `VERSION` sets `versionName`, and `versionCode` is
+  major·10000 + minor·100 + patch. `LEDCAP_VERSION=x.y.z
+  scripts/build-android.sh` overrides it (used to build an older-numbered test
+  copy).
+- **Signing.** The APKs are debug-signed with this Mac's debug keystore. Updates
+  only install if each release is built with the same keystore.
 
 ## Possible next steps
 

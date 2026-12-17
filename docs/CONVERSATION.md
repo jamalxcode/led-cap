@@ -93,3 +93,11 @@ code plus separate iOS and Google Play QR codes.
     updates). It goes online only when clicked, reads the latest GitHub release,
     and if it's newer it downloads the Mac zip, checks its SHA-256, bundle ID and
     signature, replaces the app and relaunches it. Released as v1.2.0.
+19. **"add the same update button to the android app , also have the latest
+    versions donload links showing first on the readme"** The Android app gets
+    a Version and updates card with Check for updates. It checks the release,
+    verifies the APK's SHA-256 and package, and installs through Android's
+    installer, which asks to confirm. This adds the `INTERNET` and
+    `REQUEST_INSTALL_PACKAGES` permissions, used only by that button. The
+    README now opens with the latest-release download links and a version badge.
+    Released as v1.3.0.

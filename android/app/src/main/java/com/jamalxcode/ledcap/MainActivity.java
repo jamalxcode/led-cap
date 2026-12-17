@@ -118,7 +118,7 @@ public class MainActivity extends Activity implements BleCap.Listener {
         TextView title = label("LED Cap", 24);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
-        root.addView(small("Runs on this phone only. This app has no Internet permission: your text and pictures go over Bluetooth to the cap, nowhere else."));
+        root.addView(small("Runs on this phone only. Your text and pictures go over Bluetooth to the cap, nowhere else. The app goes online only when you tap Check for updates."));
 
         // connection
         LinearLayout conn = card(root, "Connection");
@@ -256,6 +256,12 @@ public class MainActivity extends Activity implements BleCap.Listener {
         adv.addView(row(button("Show Bluetooth log", false, v -> logBox.setVisibility(logBox.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE)),
                 button("Copy log", false, v -> copyLog())));
         adv.addView(logBox);
+
+        // updates
+        LinearLayout up = card(root, "Version and updates");
+        up.addView(small("Version " + Updater.currentVersion(this) + ". Checking contacts GitHub only when you tap; nothing of yours is sent."));
+        Updater updater = new Updater(this);
+        up.addView(row(button("Check for updates", false, v -> updater.check())));
 
         setConnected(false);
         refreshPreview();

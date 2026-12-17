@@ -20,6 +20,8 @@ gomobile bind -target=android/arm64,android/arm,android/amd64 -androidapi 31 \
   -javapkg com.jamalxcode.ledcap.core -o android/app/libs/ledcap.aar ./mobile
 [ -f android/local.properties ] || printf 'sdk.dir=%s\n' "$ANDROID_HOME" > android/local.properties
 echo "Building the app (Gradle)…"
-(cd android && gradle --quiet assembleDebug)
+(cd android && gradle --quiet assembleDebug ${LEDCAP_VERSION:+-PledcapVersion=$LEDCAP_VERSION})
 cp android/app/build/outputs/apk/debug/app-debug.apk dist/LEDCap.apk
-echo "Built dist/LEDCap.apk"
+# The checksum is what "Check for updates" verifies the download against.
+(cd dist && shasum -a 256 LEDCap.apk > LEDCap.apk.sha256)
+echo "Built dist/LEDCap.apk $(tr -d ' \n' < VERSION) and its .sha256"
