@@ -112,3 +112,6 @@ code plus separate iOS and Google Play QR codes.
     hat, sparklers, raining presents, party lights, spotlight, ice cream, balloon
     pop, raining hearts, rocket, name in lights) and 7 more scrolling messages,
     for 45 in all. Released as v1.5.0.
+22. **"give me 30 happy new year (2027) ideas for the cap animation"** Built as 30
+    ready-made shows: 20 animations and 10 scrolling messages. The Party page gets
+    an occasion picker, Birthday or New Year 2027. Released as v1.6.0.

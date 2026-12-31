@@ -193,7 +193,7 @@ Both confirmed working on the iLedHat (2026-12-16).
 
 ## Birthday party shows
 
-- **`party/` is shared Go code**, so Mac and Android get the same 45 shows. Each preset carries an emoji icon that the Android buttons use; the Mac buttons are text only, since Fyne can't draw colour emoji.
+- **`party/` is shared Go code**, so Mac and Android get the same shows: 45 for birthdays and, from 1.6, 30 for New Year. Each preset has an `Occasion`, and both apps show one occasion at a time (a pop-up menu on the Mac, a segmented button on Android). The year is two constants in `newyear.go`. Each preset carries an emoji icon that the Android buttons use; the Mac buttons are text only, since Fyne can't draw colour emoji.
   Everything is drawn in code for the panel's size: pixel-art sprites
   (designed for 16-high panels and scaled up on taller ones), a 3×5 pixel font
   that fits two lines on a 16-high cap, and the app's normal font for big text.
@@ -263,7 +263,7 @@ The user asked for the Mac app to follow macOS conventions, and for Android to
 look modern while following Android's.
 
 **Mac (Fyne).**
-- A sidebar (Message, Birthday Party, Picture, Saved Messages, Display), a toolbar
+- A sidebar (Message, Party, Picture, Saved Messages, Display), a toolbar
   with a status dot and one Connect/Disconnect button, and a status bar with
   upload progress. Each page has a bold title, grouped boxes with right-aligned
   form labels, and its main action at the bottom right, as in System Settings.

@@ -22,11 +22,12 @@ type partyCard struct {
 	preview   *canvas.Image
 	info      *widget.Label
 	buttons   []*widget.Button
+	occasion  int // index into party.Occasions
 	animGen   atomic.Int64
 	busy      atomic.Bool
 }
 
-// buildPartyCard makes the birthday buttons: one tap shows a ready-made show on the cap.
+// buildPartyCard makes the party buttons: one click shows a ready-made show on the cap.
 func (u *ui) buildPartyCard() fyne.CanvasObject {
 	p := &u.party
 	p.name = widget.NewEntry()
@@ -38,36 +39,64 @@ func (u *ui) buildPartyCard() fyne.CanvasObject {
 	p.info = caption("Click a show to put it on the cap. Without a cap it's previewed here.")
 	p.preview = newLEDImage()
 
-	var anims, banners []fyne.CanvasObject
-	for _, pr := range party.Presets {
-		b := widget.NewButton(pr.Title, func() { u.showParty(pr) })
-		p.buttons = append(p.buttons, b)
-		if pr.Banner {
-			banners = append(banners, b)
-		} else {
-			anims = append(anims, b)
+	// one set of buttons per occasion; the picker shows one set at a time
+	sets := container.NewVBox()
+	for o := range party.Occasions {
+		var anims, banners []fyne.CanvasObject
+		for _, pr := range party.For(party.Occasion(o)) {
+			b := widget.NewButton(pr.Title, func() { u.showParty(pr) })
+			p.buttons = append(p.buttons, b)
+			if pr.Banner {
+				banners = append(banners, b)
+			} else {
+				anims = append(anims, b)
+			}
+		}
+		note := "These use the name and age above."
+		if party.Occasion(o) == party.NewYear {
+			note = "Some of these use the name above."
+		}
+		sets.Add(container.NewVBox(
+			section("Animations"),
+			group(container.NewGridWithColumns(3, anims...)),
+			section("Scrolling Messages"),
+			caption(note),
+			group(container.NewGridWithColumns(3, banners...)),
+		))
+	}
+	pick := func(i int) {
+		p.occasion = i
+		u.prefs.SetInt("partyOccasion", i)
+		for k, o := range sets.Objects {
+			if k == i {
+				o.Show()
+			} else {
+				o.Hide()
+			}
 		}
 	}
+	occasion := widget.NewSelect(party.Occasions, nil)
+	occasion.SetSelectedIndex(min(max(u.prefs.Int("partyOccasion"), 0), len(party.Occasions)-1))
+	occasion.OnChanged = func(string) { pick(occasion.SelectedIndex()) }
+	pick(occasion.SelectedIndex())
 	surprise := widget.NewButtonWithIcon("Surprise Me", theme.MediaReplayIcon(), func() {
-		u.showParty(party.Presets[rand.IntN(len(party.Presets))])
+		shows := party.For(party.Occasion(p.occasion))
+		u.showParty(shows[rand.IntN(len(shows))])
 	})
 	surprise.Importance = widget.HighImportance
 	p.buttons = append(p.buttons, surprise)
 
-	return pageView("Birthday Party", fmt.Sprintf("%d ready-made shows. One click and it's on the cap.", len(party.Presets)),
+	return pageView("Party", fmt.Sprintf("%d ready-made shows. One click and it's on the cap.", len(party.Presets)),
 		container.NewVBox(
 			group(form(
+				widget.NewLabel("Occasion:"), container.NewGridWrap(fyne.NewSize(170, occasion.MinSize().Height), occasion),
 				widget.NewLabel("Name:"), p.name,
 				widget.NewLabel("Age:"), container.NewGridWrap(fyne.NewSize(80, p.age.MinSize().Height), p.age),
 			)),
 			section("Preview"),
 			ledBox(p.preview),
 			p.info,
-			section("Animations"),
-			group(container.NewGridWithColumns(3, anims...)),
-			section("Scrolling Messages"),
-			caption("These use the name and age above."),
-			group(container.NewGridWithColumns(3, banners...)),
+			sets,
 		),
 		surprise)
 }

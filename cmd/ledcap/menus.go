@@ -109,7 +109,7 @@ func (u *ui) showHelp() {
 	dialog.ShowInformation("LED Cap Help", strings.Join([]string{
 		"1. Close the CoolLED1248 app on your phone and switch the cap on.",
 		"2. Click Connect in the toolbar (⌘K).",
-		"3. Type a message and press Return, or pick a Birthday Party show or a picture.",
+		"3. Type a message and press Return, or pick a Party show or a picture.",
 		"",
 		"Panel size and protocol are in LED Cap → Settings… (⌘,).",
 		"If something doesn't show, open View → Bluetooth Log (⌥⌘L) and copy it.",

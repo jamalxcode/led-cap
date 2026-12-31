@@ -151,7 +151,7 @@ func (u *ui) build() {
 
 	u.pages = []nav{
 		{"Message", theme.DocumentCreateIcon(), message},
-		{"Birthday Party", theme.MediaPlayIcon(), partyPage},
+		{"Party", theme.MediaPlayIcon(), partyPage},
 		{"Picture", theme.FileImageIcon(), picPage},
 		{"Saved Messages", theme.ListIcon(), savedPage},
 		{"Display", theme.ColorPaletteIcon(), display},

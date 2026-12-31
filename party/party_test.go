@@ -12,17 +12,20 @@ import (
 )
 
 func TestAllShows(t *testing.T) {
-	if len(Presets) != 45 {
-		t.Fatalf("%d presets, want 45", len(Presets))
+	if b, n := len(For(Birthday)), len(For(NewYear)); b != 45 || n != 30 || len(Presets) != 75 {
+		t.Fatalf("%d birthday and %d New Year shows, want 45 and 30", b, n)
 	}
-	seen := map[string]bool{}
+	ids := map[string]bool{}
+	for _, pr := range Presets {
+		if ids[pr.ID] {
+			t.Fatalf("duplicate id %s", pr.ID)
+		}
+		ids[pr.ID] = true
+	}
 	for _, size := range [][2]int{{32, 16}, {48, 16}, {64, 16}, {96, 16}, {32, 32}, {64, 32}, {16, 8}} {
 		for _, params := range []Params{{}, {Name: "Sara", Age: "7"}, {Name: "Alexander the Great", Age: "100"}} {
 			params.W, params.H = size[0], size[1]
 			for _, pr := range Presets {
-				if seen[pr.ID] && size[0] == 32 && size[1] == 16 && params.Name == "" {
-					t.Fatalf("duplicate id %s", pr.ID)
-				}
 				s, err := Build(pr.ID, params)
 				if err != nil {
 					t.Fatal(err)
@@ -55,31 +58,32 @@ func TestAllShows(t *testing.T) {
 				}
 			}
 		}
-		for _, pr := range Presets {
-			seen[pr.ID] = true
-		}
 	}
 	if _, err := Build("nope", Params{W: 32, H: 16}); err == nil {
 		t.Fatal("unknown id accepted")
 	}
 }
 
-// TestSheet writes a contact sheet of every show (first frames) when PARTY_SHEET is set.
+// TestSheet writes a contact sheet when PARTY_SHEET is set: of the birthday shows, or New Year with PARTY_OCCASION=1.
 func TestSheet(t *testing.T) {
 	out := os.Getenv("PARTY_SHEET")
 	if out == "" {
 		t.Skip("set PARTY_SHEET=file.png")
 	}
+	presets := For(Birthday)
+	if os.Getenv("PARTY_OCCASION") == "1" {
+		presets = For(NewYear)
+	}
 	const W, H, cell, cols = 32, 16, 5, 6
 	frameIdx := []int{0, 2, 5}
 	sheetW := (W*cell + 10) * cols
-	rows := (len(Presets)*len(frameIdx) + cols - 1) / cols
+	rows := (len(presets)*len(frameIdx) + cols - 1) / cols
 	img := image.NewRGBA(image.Rect(0, 0, sheetW, rows*(H*cell+10)))
 	for i := range img.Pix {
 		img.Pix[i] = 40
 	}
 	n := 0
-	for _, pr := range Presets {
+	for _, pr := range presets {
 		s, _ := Build(pr.ID, Params{Name: "Sara", Age: "7", W: W, H: H})
 		fr, _ := s.Preview(W)
 		for _, k := range frameIdx {

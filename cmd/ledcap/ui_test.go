@@ -23,13 +23,17 @@ func (t variantTheme) Color(n fyne.ThemeColorName, _ fyne.ThemeVariant) color.Co
 	return t.Theme.Color(n, t.v)
 }
 
-// TestWindowShots renders every page; set UI_SHOTS=dir to write PNGs.
+// TestWindowShots renders every page; set UI_SHOTS=dir to write PNGs, and
+// UI_OCCASION=1 for the New Year shows on the Party page.
 func TestWindowShots(t *testing.T) {
 	a := test.NewTempApp(t)
 	for _, v := range []fyne.ThemeVariant{theme.VariantLight, theme.VariantDark} {
 		a.Settings().SetTheme(variantTheme{newMacTheme(), v})
 		w := test.NewWindow(nil)
 		u := &ui{a: a, w: w, prefs: a.Preferences()}
+		if os.Getenv("UI_OCCASION") == "1" {
+			u.prefs.SetInt("partyOccasion", 1)
+		}
 		u.build()
 		w.Resize(fyne.NewSize(860, 900))
 		for i := range u.pages {

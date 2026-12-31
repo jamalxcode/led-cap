@@ -236,6 +236,14 @@
                     </com.google.android.material.textfield.TextInputLayout>
                 </LinearLayout>
 
+                <com.google.android.material.button.MaterialButtonToggleGroup
+                    android:id="@+id/party_occasion"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    app:selectionRequired="true"
+                    app:singleSelection="true" />
+
                 <TextView style="@style/LEDCap.Section" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Animations" />
                 <GridLayout
                     android:id="@+id/party_anims"
@@ -243,7 +251,7 @@
                     android:layout_height="wrap_content"
                     android:columnCount="2" />
                 <TextView style="@style/LEDCap.Section" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Scrolling messages" />
-                <TextView style="@style/LEDCap.Body" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginBottom="8dp" android:text="These use the name and age above." />
+                <TextView style="@style/LEDCap.Body" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginBottom="8dp" android:text="Some of these use the name and age above." />
                 <GridLayout
                     android:id="@+id/party_banners"
                     android:layout_width="match_parent"

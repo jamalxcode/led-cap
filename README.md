@@ -74,7 +74,8 @@ Security → Bluetooth.
 
 ![Every party show on a 32×16 cap, three moments each](docs/party.png)
 
-The **Birthday Party** page (the **Party** tab on Android) has 45 ready-made shows. Tap one and it's on the cap,
+The **Party** page has 45 ready-made birthday shows, and 30 for New Year (below).
+Pick the occasion at the top. Tap one and it's on the cap,
 or tap **Surprise me** for a random one. Fill in a name and an age (both optional)
 and the scrolling messages use them. Everything is drawn in the app for your
 cap's screen size: pixel art, animations, no downloads.
@@ -136,6 +137,49 @@ And more scrolling messages:
 44. **Party crew**: "SARA'S PARTY CREW!"
 45. **Keep calm and eat cake**
 
+## New Year 2027
+
+![Every New Year show on a 32×16 cap, three moments each](docs/newyear.png)
+
+On the **Party** page pick **New Year 2027**. Animations:
+
+1. **Countdown 10…1**: one number a second, then 2027
+2. **2026 rolls to 2027**: the 6 rolls over to a 7
+3. **Midnight ball drop**: a glittering ball slides down a pole as 5…1 counts down
+4. **Clock strikes 12**: the hands reach midnight and the clock flashes
+5. **2027 fireworks**: fireworks over the year
+6. **City skyline**: fireworks over lit-up buildings
+7. **Clinking glasses**: two glasses meet with a splash
+8. **Popping bottle**: the bottle shakes, the cork flies, foam runs down
+9. **Golden fizz**: golden bubbles rise behind 2027
+10. **Gold glitter 2027**: a gleam sweeps over gold digits
+11. **Neon sign 2027**: the digits flicker on one by one
+12. **Confetti 2027**: confetti falls around the year
+13. **Hourglass**: the last sand of 2026 runs out
+14. **Calendar page**: DEC 31 tears off to show JAN 1
+15. **Loading 2027**: a progress bar that sticks at 99%
+16. **Rocket to 2027**: a rocket flies past and reveals the year
+17. **Disco ball**: a mirror ball with turning light beams
+18. **2027 balloons**: four balloons carry the digits up
+19. **Party blower**: a smiley blows a party horn
+20. **First sunrise**: the year's first sun rises over the sea
+
+Scrolling messages:
+
+21. **Happy New Year 2027**
+22. **Happy New Year + name**: "HAPPY NEW YEAR SARA!"
+23. **Bye 2026, hello 2027**
+24. **Cheers to 2027**
+25. **2027 is my year**: or "2027 IS SARA'S YEAR!"
+26. **New Year in 5 languages**: English, Spanish, French, German, Italian
+27. **Resolution: more cake**
+28. **2027 installed**: "2027 INSTALLED! NO BUGS FOUND"
+29. **Midnight kiss**
+30. **Let's rock 2027**
+
+The countdown isn't tied to the clock: it starts when the upload finishes, and the
+cap repeats it. For next year, change `oldYear` and `newYear` in `party/newyear.go`.
+
 The Speed slider sets how fast messages scroll.
 
 ## Android
@@ -181,8 +225,8 @@ You) and follows the phone's light or dark mode.
 
 1. Switch the cap on and **fully close the CoolLED1248 phone app**. The cap accepts
    only one Bluetooth connection at a time.
-The app is laid out like other Mac apps: a sidebar with **Message**, **Birthday
-Party**, **Picture**, **Saved Messages** and **Display**, a toolbar with the
+The app is laid out like other Mac apps: a sidebar with **Message**, **Party**,
+**Picture**, **Saved Messages** and **Display**, a toolbar with the
 connection status and **Connect** button, and the usual menus. It uses the system
 font and follows your accent colour and light or dark mode.
 
@@ -235,7 +279,7 @@ and you can change it in Settings.
 | `session/` | The conversation with a cap: reply framing, uploads with acks, both dialects. Shared by Mac and Android; tested against a simulated cap. |
 | `ble/` | Mac Bluetooth: scan and connect, using `tinygo.org/x/bluetooth` (CoreBluetooth). |
 | `update/` | Mac Check for Updates: reads the latest GitHub release, verifies and installs the Mac app. (Android: `android/…/Updater.java`.) |
-| `party/` | The 45 birthday shows: pixel art, a 3×5 font, animations and banners. |
+| `party/` | The 45 birthday and 30 New Year shows: pixel art, a 3×5 font, animations and banners. |
 | `mobile/` | Go API for the Android app (`gomobile bind`). |
 | `android/` | Android app (Java, no extra libraries): Bluetooth, screen, text drawing. |
 | `scripts/build-android.sh` | Builds `dist/LEDCap.apk`. |

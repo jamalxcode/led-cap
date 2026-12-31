@@ -38,6 +38,7 @@ import com.google.android.material.appbar.AppBarLayout;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.color.DynamicColors;
@@ -117,7 +118,7 @@ public class MainActivity extends AppCompatActivity implements BleCap.Listener {
     private int panelH = 16, panelW = 32;
     private Bitmap[] partyFrames;
     private Show partyShow;
-    private int partyGen;
+    private int partyGen, occasion;
     private volatile boolean partyBusy;
 
     // ------------------------------------------------------------------ layout
@@ -200,7 +201,7 @@ public class MainActivity extends AppCompatActivity implements BleCap.Listener {
     }
 
     private void onFab() {
-        if (page == PAGE_PARTY) { showParty((int) (Math.random() * Ledcap.partyCount())); return; }
+        if (page == PAGE_PARTY) { surprise(); return; }
         if (!connected) { connect(); return; }
         if (page == PAGE_PICTURE) sendPicture(); else sendText();
     }
@@ -268,9 +269,33 @@ public class MainActivity extends AppCompatActivity implements BleCap.Listener {
         partyAge = findViewById(R.id.party_age);
         partyName.setText(prefs.getString("partyName", ""));
         partyAge.setText(prefs.getString("partyAge", ""));
+        occasion = Math.min(Math.max(prefs.getInt("partyOccasion", 0), 0), (int) Ledcap.partyOccasions() - 1);
+        MaterialButtonToggleGroup pick = findViewById(R.id.party_occasion);
+        for (int i = 0; i < Ledcap.partyOccasions(); i++) {
+            MaterialButton b = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+            b.setId(View.generateViewId());
+            b.setText(Ledcap.partyOccasionName(i));
+            b.setTag(i);
+            pick.addView(b, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            if (i == occasion) pick.check(b.getId());
+        }
+        pick.addOnButtonCheckedListener((g, id, on) -> {
+            if (!on) return;
+            occasion = (int) g.findViewById(id).getTag();
+            prefs.edit().putInt("partyOccasion", occasion).apply();
+            fillParty();
+        });
+        fillParty();
+    }
+
+    /** The buttons for the chosen occasion. */
+    private void fillParty() {
         GridLayout anims = findViewById(R.id.party_anims), banners = findViewById(R.id.party_banners);
+        anims.removeAllViews();
+        banners.removeAllViews();
         LayoutInflater inf = getLayoutInflater();
         for (int i = 0; i < Ledcap.partyCount(); i++) {
+            if (Ledcap.partyOccasion(i) != occasion) continue;
             GridLayout g = Ledcap.partyIsBanner(i) ? banners : anims;
             MaterialButton pb = (MaterialButton) inf.inflate(R.layout.party_button, g, false);
             pb.setText(Ledcap.partyIcon(i) + "  " + Ledcap.partyTitle(i));
@@ -539,7 +564,13 @@ public class MainActivity extends AppCompatActivity implements BleCap.Listener {
         }
     }
 
-    // ------------------------------------------------------------------ birthday party
+    // ------------------------------------------------------------------ party shows
+
+    private void surprise() {
+        List<Integer> shows = new ArrayList<>();
+        for (int i = 0; i < Ledcap.partyCount(); i++) if (Ledcap.partyOccasion(i) == occasion) shows.add(i);
+        showParty(shows.get((int) (Math.random() * shows.size())));
+    }
 
     private void showParty(int i) {
         String name = String.valueOf(partyName.getText()), age = String.valueOf(partyAge.getText());

@@ -1,4 +1,4 @@
-// Package party has ready-made birthday shows for the cap: animations drawn
+// Package party has ready-made birthday and New Year shows for the cap: animations drawn
 // frame by frame, and scrolling banners mixing pixel art with text. Each one is
 // built for the panel's size and sent with one tap.
 package party
@@ -56,56 +56,81 @@ func (s Show) Preview(panelW int) ([]protocol.Frame444, []int) {
 type Preset struct {
 	ID, Icon, Title string
 	Banner          bool // scrolling message rather than an animation
+	Occasion        Occasion
 	build           func(p Params) Show
 }
 
-// Presets are the 45 shows, animations first.
-var Presets = []Preset{
-	{"cake", "🎂", "Birthday cake", false, cakeShow},
-	{"blowout", "🕯️", "Blow out the candles", false, blowoutShow},
-	{"balloons", "🎈", "Balloons", false, balloonsShow},
-	{"confetti", "🎊", "Confetti", false, confettiShow},
-	{"fireworks", "🎆", "Fireworks", false, fireworksShow},
-	{"gift", "🎁", "Surprise gift", false, giftShow},
-	{"heart", "❤️", "Heartbeat", false, heartShow},
-	{"age", "✨", "Age in lights", false, ageShow},
-	{"countdown", "⏱️", "Countdown 5…1", false, countdownShow},
-	{"rainbow", "🌈", "Rainbow waves", false, rainbowShow},
-	{"popper", "🎉", "Party popper", false, popperShow},
-	{"stars", "🌟", "Starry night", false, starsShow},
-	{"disco", "🪩", "Disco floor", false, discoShow},
-	{"smiley", "😉", "Winking smiley", false, smileyShow},
-	{"cupcake", "🧁", "Cupcake", false, cupcakeShow},
-	{"music", "🎵", "Dance bars", false, musicShow},
-	{"card", "💌", "Happy Birthday card", false, cardShow},
-	{"pinata", "🪅", "Piñata", false, pinataShow},
-	{"candles", "🔢", "Age candles", false, ageCandlesShow},
-	{"bubbles", "🫧", "Bubbles", false, bubblesShow},
-	{"hat", "🥳", "Party hat", false, partyHatShow},
-	{"sparkler", "🎇", "Sparklers", false, sparklerShow},
-	{"giftrain", "🎀", "Raining presents", false, giftRainShow},
-	{"lights", "💡", "Party lights", false, lightsShow},
-	{"spotlight", "🔦", "Spotlight on name", false, spotlightShow},
-	{"icecream", "🍦", "Ice cream stack", false, iceCreamShow},
-	{"pop", "💥", "Balloon pop", false, balloonPopShow},
-	{"hearts", "💕", "Raining hearts", false, heartRainShow},
-	{"rocket", "🚀", "Rocket ride", false, rocketShow},
-	{"marquee", "🎪", "Name in lights", false, marqueeShow},
-	{"hbd", "🎂", "Happy Birthday + name", true, hbdBanner},
-	{"turning", "🎈", "Name is age!", true, turningBanner},
-	{"wish", "⭐", "Make a wish", true, wishBanner},
-	{"party", "🎉", "Let's party!", true, partyBanner},
-	{"hooray", "🙌", "Hip hip hooray!", true, hoorayBanner},
-	{"royal", "👑", "Birthday royalty", true, royalBanner},
-	{"caketime", "🧁", "Cake time!", true, cakeTimeBanner},
-	{"thanks", "💖", "Thanks for coming", true, thanksBanner},
-	{"bestday", "🏆", "Best day ever!", true, bestDayBanner},
-	{"levelup", "🎮", "Level up!", true, levelUpBanner},
-	{"awesome", "😎", "Another year of awesome", true, awesomeBanner},
-	{"noise", "📣", "Make some noise!", true, noiseBanner},
-	{"languages", "🌍", "Happy Birthday in 5 languages", true, languagesBanner},
-	{"crew", "👯", "Party crew", true, crewBanner},
-	{"keepcalm", "🍰", "Keep calm and eat cake", true, keepCalmBanner},
+// Occasion groups the shows in the apps.
+type Occasion int
+
+const (
+	Birthday Occasion = iota
+	NewYear
+)
+
+// Occasions are their names, in order.
+var Occasions = []string{"Birthday", "New Year " + newYear}
+
+// For lists the shows for one occasion.
+func For(o Occasion) []Preset {
+	var out []Preset
+	for _, p := range Presets {
+		if p.Occasion == o {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// Presets are all the shows: 45 for birthdays, then 30 for New Year, animations first in each.
+var Presets = append(birthdayPresets, newYearPresets...)
+
+var birthdayPresets = []Preset{
+	{"cake", "🎂", "Birthday cake", false, Birthday, cakeShow},
+	{"blowout", "🕯️", "Blow out the candles", false, Birthday, blowoutShow},
+	{"balloons", "🎈", "Balloons", false, Birthday, balloonsShow},
+	{"confetti", "🎊", "Confetti", false, Birthday, confettiShow},
+	{"fireworks", "🎆", "Fireworks", false, Birthday, fireworksShow},
+	{"gift", "🎁", "Surprise gift", false, Birthday, giftShow},
+	{"heart", "❤️", "Heartbeat", false, Birthday, heartShow},
+	{"age", "✨", "Age in lights", false, Birthday, ageShow},
+	{"countdown", "⏱️", "Countdown 5…1", false, Birthday, countdownShow},
+	{"rainbow", "🌈", "Rainbow waves", false, Birthday, rainbowShow},
+	{"popper", "🎉", "Party popper", false, Birthday, popperShow},
+	{"stars", "🌟", "Starry night", false, Birthday, starsShow},
+	{"disco", "🪩", "Disco floor", false, Birthday, discoShow},
+	{"smiley", "😉", "Winking smiley", false, Birthday, smileyShow},
+	{"cupcake", "🧁", "Cupcake", false, Birthday, cupcakeShow},
+	{"music", "🎵", "Dance bars", false, Birthday, musicShow},
+	{"card", "💌", "Happy Birthday card", false, Birthday, cardShow},
+	{"pinata", "🪅", "Piñata", false, Birthday, pinataShow},
+	{"candles", "🔢", "Age candles", false, Birthday, ageCandlesShow},
+	{"bubbles", "🫧", "Bubbles", false, Birthday, bubblesShow},
+	{"hat", "🥳", "Party hat", false, Birthday, partyHatShow},
+	{"sparkler", "🎇", "Sparklers", false, Birthday, sparklerShow},
+	{"giftrain", "🎀", "Raining presents", false, Birthday, giftRainShow},
+	{"lights", "💡", "Party lights", false, Birthday, lightsShow},
+	{"spotlight", "🔦", "Spotlight on name", false, Birthday, spotlightShow},
+	{"icecream", "🍦", "Ice cream stack", false, Birthday, iceCreamShow},
+	{"pop", "💥", "Balloon pop", false, Birthday, balloonPopShow},
+	{"hearts", "💕", "Raining hearts", false, Birthday, heartRainShow},
+	{"rocket", "🚀", "Rocket ride", false, Birthday, rocketShow},
+	{"marquee", "🎪", "Name in lights", false, Birthday, marqueeShow},
+	{"hbd", "🎂", "Happy Birthday + name", true, Birthday, hbdBanner},
+	{"turning", "🎈", "Name is age!", true, Birthday, turningBanner},
+	{"wish", "⭐", "Make a wish", true, Birthday, wishBanner},
+	{"party", "🎉", "Let's party!", true, Birthday, partyBanner},
+	{"hooray", "🙌", "Hip hip hooray!", true, Birthday, hoorayBanner},
+	{"royal", "👑", "Birthday royalty", true, Birthday, royalBanner},
+	{"caketime", "🧁", "Cake time!", true, Birthday, cakeTimeBanner},
+	{"thanks", "💖", "Thanks for coming", true, Birthday, thanksBanner},
+	{"bestday", "🏆", "Best day ever!", true, Birthday, bestDayBanner},
+	{"levelup", "🎮", "Level up!", true, Birthday, levelUpBanner},
+	{"awesome", "😎", "Another year of awesome", true, Birthday, awesomeBanner},
+	{"noise", "📣", "Make some noise!", true, Birthday, noiseBanner},
+	{"languages", "🌍", "Happy Birthday in 5 languages", true, Birthday, languagesBanner},
+	{"crew", "👯", "Party crew", true, Birthday, crewBanner},
+	{"keepcalm", "🍰", "Keep calm and eat cake", true, Birthday, keepCalmBanner},
 }
 
 // Build makes the show with the given ID.

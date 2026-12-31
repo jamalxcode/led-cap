@@ -184,7 +184,7 @@ func pngOf(f protocol.Frame444) []byte {
 	return b.Bytes()
 }
 
-// --- birthday party shows ---
+// --- party shows ---
 
 // PartyCount is the number of ready-made party shows.
 func PartyCount() int { return len(party.Presets) }
@@ -197,6 +197,15 @@ func PartyIcon(i int) string { return party.Presets[i].Icon }
 
 // PartyTitle of show i, for its button.
 func PartyTitle(i int) string { return party.Presets[i].Title }
+
+// PartyOccasions is how many occasions there are; each show belongs to one.
+func PartyOccasions() int { return len(party.Occasions) }
+
+// PartyOccasionName is the name of occasion i.
+func PartyOccasionName(i int) string { return party.Occasions[i] }
+
+// PartyOccasion of show i.
+func PartyOccasion(i int) int { return int(party.Presets[i].Occasion) }
 
 // PartyIsBanner reports whether show i is a scrolling message (uses name and age).
 func PartyIsBanner(i int) bool { return party.Presets[i].Banner }
