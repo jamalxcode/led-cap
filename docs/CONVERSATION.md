@@ -115,3 +115,5 @@ code plus separate iOS and Google Play QR codes.
 22. **"give me 30 happy new year (2027) ideas for the cap animation"** Built as 30
     ready-made shows: 20 animations and 10 scrolling messages. The Party page gets
     an occasion picker, Birthday or New Year 2027. Released as v1.6.0.
+23. **"add 20 more animations for new year"** 20 more animations in
+    `party/newyear2.go`, for 50 New Year shows and 95 in all. Released as v1.7.0.

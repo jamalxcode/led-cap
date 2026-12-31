@@ -12,8 +12,8 @@ import (
 )
 
 func TestAllShows(t *testing.T) {
-	if b, n := len(For(Birthday)), len(For(NewYear)); b != 45 || n != 30 || len(Presets) != 75 {
-		t.Fatalf("%d birthday and %d New Year shows, want 45 and 30", b, n)
+	if b, n := len(For(Birthday)), len(For(NewYear)); b != 45 || n != 50 || len(Presets) != 95 {
+		t.Fatalf("%d birthday and %d New Year shows, want 45 and 50", b, n)
 	}
 	ids := map[string]bool{}
 	for _, pr := range Presets {

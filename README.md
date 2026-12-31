@@ -74,7 +74,7 @@ Security → Bluetooth.
 
 ![Every party show on a 32×16 cap, three moments each](docs/party.png)
 
-The **Party** page has 45 ready-made birthday shows, and 30 for New Year (below).
+The **Party** page has 45 ready-made birthday shows, and 50 for New Year (below).
 Pick the occasion at the top. Tap one and it's on the cap,
 or tap **Surprise me** for a random one. Fill in a name and an age (both optional)
 and the scrolling messages use them. Everything is drawn in the app for your
@@ -176,6 +176,29 @@ Scrolling messages:
 28. **2027 installed**: "2027 INSTALLED! NO BUGS FOUND"
 29. **Midnight kiss**
 30. **Let's rock 2027**
+
+Added in 1.7, more animations:
+
+31. **23:59 to 00:00**: a digital clock blinks, then turns over to midnight
+32. **Slot machine**: the reels stop on 2, 0, 2, 7: jackpot
+33. **Sparkler writes 2027**: a spark draws the digits
+34. **Bouncing digits**: the digits drop in and bounce
+35. **Pixels fly together**: scattered dots form the year, then scatter again
+36. **Code rain**: green code falls and 2027 appears in it
+37. **New Year train**: a steam engine pulls the digits past
+38. **Tow 2026 away**: a car backs up and drags the old year off
+39. **Gift of 2027**: a present opens and the digits fly out
+40. **Snowy 2027**: snow falls and settles on the digits
+41. **Sky lanterns**: glowing lanterns rise among the stars
+42. **Shooting stars**
+43. **Lucky coins**: spinning gold coins rain down
+44. **Lucky clover**: a four-leaf clover grows, with "GOOD LUCK"
+45. **Dance floor**: little dancers on a lit floor
+46. **DJ bars 2027**: music bars bounce under the year
+47. **Wavy 2027**: the year ripples in rainbow colours
+48. **Rainbow tunnel**: rings zoom towards you
+49. **Heartbeat line**: a pulse line, a beating heart, then 2027
+50. **Two hearts meet**: two hearts join into one
 
 The countdown isn't tied to the clock: it starts when the upload finishes, and the
 cap repeats it. For next year, change `oldYear` and `newYear` in `party/newyear.go`.
@@ -279,7 +302,7 @@ and you can change it in Settings.
 | `session/` | The conversation with a cap: reply framing, uploads with acks, both dialects. Shared by Mac and Android; tested against a simulated cap. |
 | `ble/` | Mac Bluetooth: scan and connect, using `tinygo.org/x/bluetooth` (CoreBluetooth). |
 | `update/` | Mac Check for Updates: reads the latest GitHub release, verifies and installs the Mac app. (Android: `android/…/Updater.java`.) |
-| `party/` | The 45 birthday and 30 New Year shows: pixel art, a 3×5 font, animations and banners. |
+| `party/` | The 45 birthday and 50 New Year shows: pixel art, a 3×5 font, animations and banners. |
 | `mobile/` | Go API for the Android app (`gomobile bind`). |
 | `android/` | Android app (Java, no extra libraries): Bluetooth, screen, text drawing. |
 | `scripts/build-android.sh` | Builds `dist/LEDCap.apk`. |

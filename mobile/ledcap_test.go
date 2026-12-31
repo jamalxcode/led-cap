@@ -28,7 +28,7 @@ func TestTextAndPicture(t *testing.T) {
 }
 
 func TestParty(t *testing.T) {
-	if PartyCount() != 75 {
+	if PartyCount() != 95 {
 		t.Fatal(PartyCount())
 	}
 	for i := 0; i < PartyCount(); i++ {

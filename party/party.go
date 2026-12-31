@@ -6,6 +6,7 @@ package party
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/jamalxcode/led-cap/protocol"
@@ -82,8 +83,8 @@ func For(o Occasion) []Preset {
 	return out
 }
 
-// Presets are all the shows: 45 for birthdays, then 30 for New Year, animations first in each.
-var Presets = append(birthdayPresets, newYearPresets...)
+// Presets are all the shows: 45 for birthdays, then 50 for New Year.
+var Presets = slices.Concat(birthdayPresets, newYearPresets, moreNewYearPresets)
 
 var birthdayPresets = []Preset{
 	{"cake", "🎂", "Birthday cake", false, Birthday, cakeShow},
