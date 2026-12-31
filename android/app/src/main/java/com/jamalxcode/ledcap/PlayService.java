@@ -22,7 +22,7 @@ public final class PlayService extends Service {
 
     /** Matches the service to the stage; call it on the main thread whenever the stage changes. */
     static void sync(Context c, Hub hub) {
-        if (hub.stage.active()) {
+        if (hub.active()) {
             if (running != null) running.getSystemService(NotificationManager.class).notify(1, running.notification());
             else if (c.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
                 try {
@@ -54,11 +54,14 @@ public final class PlayService extends Service {
     @Override public int onStartCommand(Intent i, int flags, int id) {
         Hub hub = Hub.get(this);
         if (i != null && STOP.equals(i.getAction())) {
-            hub.stage.stop();
-            hub.stage.disarm();
+            hub.stopPlaying();
+            hub.disarm();
         }
-        if (!hub.stage.active()) stopSelf();
-        return START_NOT_STICKY;
+        if (!hub.active()) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        return START_STICKY; // if Android ends the app, it comes back and carries on (Hub.restore)
     }
 
     @Override public void onDestroy() {
@@ -70,7 +73,7 @@ public final class PlayService extends Service {
 
     private Notification notification() {
         Hub hub = Hub.get(this);
-        String title = hub.stage.playing() ? "Playlist is playing" : "Countdown is set", text = "";
+        String title = hub.stage.playing() ? "Playlist is playing" : hub.stage.armed() ? "Countdown is set" : "Carrying on…", text = "";
         if (hub.stage.playing()) text = hub.stage.title();
         if (hub.stage.armed()) text = (text.isEmpty() ? "" : text + " · ") + "Zero at " + hub.clock(hub.stage.atMillis());
         if (!hub.connected) text = (text.isEmpty() ? "" : text + " · ") + "waiting for the cap";

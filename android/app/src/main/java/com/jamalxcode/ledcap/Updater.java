@@ -9,11 +9,13 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
+import androidx.core.content.IntentCompat;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.progressindicator.CircularProgressIndicator;
@@ -31,9 +33,6 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * "Check for updates": the app's only network code, run only when the user taps
@@ -50,8 +49,9 @@ final class Updater {
 
     private final Activity a;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService net = Executors.newSingleThreadExecutor();
-    private final AtomicBoolean busy = new AtomicBoolean();
+    private AlertDialog working;           // main thread
+    private volatile int job;              // changes when a job starts or is cancelled
+    private volatile HttpURLConnection open;
 
     Updater(Activity a) { this.a = a; }
 
@@ -63,27 +63,53 @@ final class Updater {
         }
     }
 
+    private interface Work { void run(int id) throws Exception; }
+
+    /** Runs one job on its own thread, with a dialog that can always be cancelled. */
+    private void start(String msg, String failed, Work w) {
+        if (working != null) return;
+        int id = ++job;
+        working = spinner(msg);
+        new Thread(() -> {
+            try {
+                w.run(id);
+            } catch (Exception | OutOfMemoryError e) {
+                String why = e instanceof java.net.UnknownHostException ? "there's no internet connection." : e.getMessage();
+                finish(id, () -> info("Update", failed + why));
+            }
+        }, "updater").start();
+    }
+
+    /** Closes the dialog and goes on, on the main thread, unless the job was cancelled. */
+    private void finish(int id, Runnable next) {
+        main.post(() -> {
+            if (id != job) return;
+            stop();
+            if (!a.isFinishing() && !a.isDestroyed()) next.run();
+        });
+    }
+
+    /** Ends whatever is running. Also called when the screen goes away. */
+    void stop() {
+        job++;
+        if (working != null) working.dismiss();
+        working = null;
+        HttpURLConnection c = open;
+        if (c != null) new Thread(c::disconnect).start(); // ends a stalled download at once
+    }
+
+    private void check(int id) throws Exception { if (id != job) throw new Exception("cancelled"); }
+
     private static final class Release { String version, notes, apkUrl, sumUrl; }
 
     void check() {
-        if (!busy.compareAndSet(false, true)) return;
-        AlertDialog p = spinner("Checking for updates…");
-        net.execute(() -> {
-            try {
-                Release r = latest();
-                String mine = currentVersion(a);
-                main.post(() -> {
-                    p.dismiss();
-                    busy.set(false);
-                    if (!newer(r.version, mine)) {
-                        info("No update", "You have the latest version (" + mine + ").");
-                    } else {
-                        offer(r, mine);
-                    }
-                });
-            } catch (Exception e) {
-                fail(p, "Couldn't check for updates: " + e.getMessage());
-            }
+        start("Checking for updates…", "Couldn't check for updates: ", id -> {
+            Release r = latest(id);
+            String mine = currentVersion(a);
+            finish(id, () -> {
+                if (newer(r.version, mine)) offer(r, mine);
+                else info("No update", "You have the latest version (" + mine + ").");
+            });
         });
     }
 
@@ -109,28 +135,31 @@ final class Updater {
                     .show();
             return;
         }
-        if (!busy.compareAndSet(false, true)) return;
-        AlertDialog p = spinner("Downloading " + r.version + "…");
-        net.execute(() -> {
+        start("Downloading " + r.version + "…", "Update failed: ", id -> {
+            if (r.apkUrl == null || r.sumUrl == null) throw new Exception("release " + r.version + " has no Android download yet");
+            String want = new String(get(id, r.sumUrl, 4096, 30, null), "UTF-8").trim().split("\\s+")[0].toLowerCase(Locale.ROOT);
+            if (want.length() != 64) throw new Exception("the published checksum is malformed");
+            byte[] apk = get(id, r.apkUrl, 200 << 20, 900, pc -> say(id, "Downloading " + r.version + "… " + pc + "%"));
+            if (!hex(MessageDigest.getInstance("SHA-256").digest(apk)).equals(want))
+                throw new Exception("the download doesn't match its published checksum, so it was not installed");
+            File f = new File(a.getCacheDir(), "update.apk");
             try {
-                if (r.apkUrl == null || r.sumUrl == null) throw new Exception("release " + r.version + " has no Android download yet");
-                String want = new String(get(r.sumUrl, 4096), "UTF-8").trim().split("\\s+")[0].toLowerCase(Locale.ROOT);
-                if (want.length() != 64) throw new Exception("the published checksum is malformed");
-                byte[] apk = get(r.apkUrl, 200 << 20);
-                if (!hex(MessageDigest.getInstance("SHA-256").digest(apk)).equals(want))
-                    throw new Exception("the download doesn't match its published checksum, so it was not installed");
-                File f = new File(a.getCacheDir(), "update.apk");
                 try (OutputStream o = new FileOutputStream(f)) { o.write(apk); }
                 PackageInfo pi = a.getPackageManager().getPackageArchiveInfo(f.getPath(), 0);
                 if (pi == null || !a.getPackageName().equals(pi.packageName))
                     throw new Exception("the download isn't LED Cap");
-                main.post(() -> ((TextView) p.findViewById(android.R.id.text1)).setText("Installing…"));
+                say(id, "Installing…");
+                check(id);
                 commit(f);
-                main.post(() -> { p.dismiss(); busy.set(false); });
-            } catch (Exception e) {
-                fail(p, "Update failed: " + e.getMessage());
+            } finally {
+                f.delete();
             }
+            finish(id, () -> { });
         });
+    }
+
+    private void say(int id, String text) {
+        main.post(() -> { if (id == job && working != null) ((TextView) working.findViewById(android.R.id.text1)).setText(text); });
     }
 
     /** Hands the APK to Android; it asks the user, checks the signature and restarts the app. */
@@ -149,6 +178,9 @@ final class Updater {
             PendingIntent cb = PendingIntent.getBroadcast(a, id, done,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
             s.commit(cb.getIntentSender());
+        } catch (Exception e) {
+            try { pi.abandonSession(id); } catch (RuntimeException ignored) { }
+            throw e;
         }
     }
 
@@ -156,7 +188,7 @@ final class Updater {
     static void onResult(android.content.Context c, Intent i) {
         int st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
         if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-            Intent confirm = i.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class);
+            Intent confirm = IntentCompat.getParcelableExtra(i, Intent.EXTRA_INTENT, Intent.class);
             if (confirm != null) {
                 confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 c.startActivity(confirm);
@@ -167,8 +199,8 @@ final class Updater {
         }
     }
 
-    private Release latest() throws Exception {
-        JSONObject j = new JSONObject(new String(get(LATEST, 1 << 20), "UTF-8"));
+    private Release latest(int id) throws Exception {
+        JSONObject j = new JSONObject(new String(get(id, LATEST, 1 << 20, 30, null), "UTF-8"));
         Release r = new Release();
         String tag = j.getString("tag_name");
         r.version = tag.startsWith("v") ? tag.substring(1) : tag;
@@ -185,12 +217,18 @@ final class Updater {
         return r;
     }
 
-    private static byte[] get(String url, int limit) throws Exception {
+    private interface Percent { void at(int pc); }
+
+    /** Downloads url. It gives up after a number of seconds in all, or when cancelled. */
+    private byte[] get(int id, String url, int limit, int seconds, Percent progress) throws Exception {
+        long end = SystemClock.elapsedRealtime() + seconds * 1000L;
         URL u = new URL(url);
         for (int hops = 0; hops < 5; hops++) {
             HttpURLConnection c = (HttpURLConnection) u.openConnection();
             c.setConnectTimeout(15000);
-            c.setReadTimeout(60000);
+            c.setReadTimeout(20000);
+            open = c;
+            check(id);
             c.setInstanceFollowRedirects(false);
             c.setRequestProperty("User-Agent", "led-cap-updater");
             int code = c.getResponseCode();
@@ -205,13 +243,19 @@ final class Updater {
             try (InputStream in = c.getInputStream()) {
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
                 byte[] buf = new byte[64 * 1024];
-                int n;
+                int n, shown = -1;
+                long size = c.getContentLengthLong();
                 while ((n = in.read(buf)) > 0) {
                     out.write(buf, 0, n);
                     if (out.size() > limit) throw new Exception("download is too large");
+                    check(id);
+                    if (SystemClock.elapsedRealtime() > end) throw new Exception("the connection is too slow");
+                    int pc = size > 0 ? (int) (100L * out.size() / size) : -1;
+                    if (progress != null && pc != shown) progress.at(shown = pc);
                 }
                 return out.toByteArray();
             } finally {
+                open = null;
                 c.disconnect();
             }
         }
@@ -261,16 +305,13 @@ final class Updater {
         t.setPadding((int) (20 * d), 0, 0, 0);
         row.addView(spin);
         row.addView(t);
-        AlertDialog p = new MaterialAlertDialogBuilder(a).setView(row).setCancelable(false).create();
+        AlertDialog p = new MaterialAlertDialogBuilder(a).setView(row).setCancelable(false)
+                .setNegativeButton("Cancel", (x, w) -> stop()).create();
         p.show();
         return p;
     }
 
     private void info(String title, String msg) {
         new MaterialAlertDialogBuilder(a).setTitle(title).setMessage(msg).setPositiveButton("OK", null).show();
-    }
-
-    private void fail(AlertDialog p, String msg) {
-        main.post(() -> { p.dismiss(); busy.set(false); info("Update", msg); });
     }
 }

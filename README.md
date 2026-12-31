@@ -9,9 +9,9 @@
 | **Android** (12 or newer) | **[⬇ LEDCap.apk](https://github.com/jamalxcode/led-cap/releases/latest/download/LEDCap.apk)** |
 | **Mac** (macOS 13 or newer, Apple Silicon or Intel) | **[⬇ LEDCap-mac.zip](https://github.com/jamalxcode/led-cap/releases/latest/download/LEDCap-mac.zip)** |
 
-These links always give you the newest release (now 1.8.0; direct links:
-[APK](https://github.com/jamalxcode/led-cap/releases/download/v1.8.0/LEDCap.apk),
-[Mac](https://github.com/jamalxcode/led-cap/releases/download/v1.8.0/LEDCap-mac.zip)). Older versions are on the
+These links always give you the newest release (now 1.8.1; direct links:
+[APK](https://github.com/jamalxcode/led-cap/releases/download/v1.8.1/LEDCap.apk),
+[Mac](https://github.com/jamalxcode/led-cap/releases/download/v1.8.1/LEDCap-mac.zip)). Older versions are on the
 [Releases](https://github.com/jamalxcode/led-cap/releases) page. Once installed,
 both apps can update themselves (see [Updating](#updating)).
 
@@ -99,6 +99,7 @@ Only effects known to work on your kind of cap are offered.
 
 Playlists and countdowns run from the app, so keep it open and the cap in range. On
 Android they also keep running with the screen off, with a notification to stop them.
+From 1.8.1, they also carry on if Android closes the app.
 
 ## Midnight sequences
 

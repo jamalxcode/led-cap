@@ -46,6 +46,12 @@ func LoadPicture(path string) (*Picture, error) {
 
 // DecodePicture decodes from a reader.
 func DecodePicture(r io.ReadSeeker) (*Picture, error) {
+	if cfg, _, err := image.DecodeConfig(r); err == nil && cfg.Width*cfg.Height > maxPixels {
+		return nil, fmt.Errorf("the picture is too large (%d×%d)", cfg.Width, cfg.Height)
+	}
+	if _, err := r.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
 	if g, err := gif.DecodeAll(r); err == nil && len(g.Image) > 1 {
 		return fromGIF(g), nil
 	}
@@ -59,6 +65,9 @@ func DecodePicture(r io.ReadSeeker) (*Picture, error) {
 	return &Picture{Frames: []image.Image{img}, Delays: []int{0}}, nil
 }
 
+// maxPixels keeps one picture from using up a phone's memory.
+const maxPixels = 120_000_000
+
 // fromGIF composites GIF frames (which may be partial) into full frames.
 func fromGIF(g *gif.GIF) *Picture {
 	bounds := image.Rect(0, 0, g.Config.Width, g.Config.Height)
@@ -67,6 +76,7 @@ func fromGIF(g *gif.GIF) *Picture {
 	}
 	canvas := image.NewRGBA(bounds)
 	p := &Picture{}
+	n, kept := len(g.Image), min(len(g.Image), MaxFrames)
 	for i, fr := range g.Image {
 		var saved *image.RGBA
 		disposal := byte(0)
@@ -77,7 +87,12 @@ func fromGIF(g *gif.GIF) *Picture {
 			saved = clone(canvas)
 		}
 		draw.Draw(canvas, fr.Bounds(), fr, fr.Bounds().Min, draw.Over)
-		p.Frames = append(p.Frames, clone(canvas))
+		// Only the frames that limitFrames keeps are copied: a long GIF would fill the memory.
+		var full image.Image
+		if k := (i*kept + n - 1) / n; k*n/kept == i {
+			full = clone(canvas)
+		}
+		p.Frames = append(p.Frames, full)
 		d := 100
 		if i < len(g.Delay) && g.Delay[i] > 1 {
 			d = g.Delay[i] * 10

@@ -41,12 +41,16 @@ final class Hub implements BleCap.Listener {
         void refresh();             // connection, busy or stage changed
         void message(String text);
         void choose(List<BleCap.Found> caps);
+        void pictureChanged();
     }
 
     private static Hub instance;
 
     static Hub get(Context c) {
-        if (instance == null) instance = new Hub(c.getApplicationContext());
+        if (instance == null) {
+            instance = new Hub(c.getApplicationContext());
+            instance.restore();
+        }
         return instance;
     }
 
@@ -54,11 +58,16 @@ final class Hub implements BleCap.Listener {
     final SharedPreferences prefs;
     final Handler main = new Handler(Looper.getMainLooper());
     final ExecutorService worker = Executors.newSingleThreadExecutor(), background = Executors.newSingleThreadExecutor();
+    /** Reading a picture from another app can hang (a cloud drive without a connection), so it never blocks anything else. */
+    private final ExecutorService reading = Executors.newCachedThreadPool();
     final BleCap ble;
     final Stage stage;
     final List<String> log = new ArrayList<>();
     private Ui ui;
     private boolean left; // the user closed the app
+    private List<BleCap.Found> choices; // caps to choose from, until the user has
+    boolean restoring; // bringing back a countdown or playlist after Android ended the app
+    private int plays, arms;
 
     String status = "Not connected";
     boolean connected, connecting, busy;
@@ -67,6 +76,8 @@ final class Hub implements BleCap.Listener {
 
     byte[] picBytes;
     Picture picture;
+    String pictureError;
+    private int picReads, picGen;
     Show partyShow;
     String partyInfo;
     Editor editor;
@@ -86,26 +97,37 @@ final class Hub implements BleCap.Listener {
         drawingName = prefs.getString("draftName", "");
     }
 
-    void attach(Ui u) { ui = u; left = false; }
+    void attach(Ui u) {
+        ui = u;
+        left = false;
+        if (choices != null) u.choose(choices); // the question was open when the screen was rebuilt
+    }
+
+    boolean active() { return stage.active() || restoring; }
 
     void detach(Ui u, boolean finishing) {
         if (ui != u) return;
         ui = null;
         left = finishing;
-        if (left && !stage.active()) disconnect();
+        if (left && !active()) disconnect();
     }
 
     private void refresh() { if (ui != null) ui.refresh(); }
 
     private void stageChanged() {
+        SharedPreferences.Editor e = prefs.edit();
+        if (!restoring && !stage.armed()) e.remove("armedAt");
+        if (!restoring && !stage.playing()) e.remove("playingAt");
+        e.apply();
         PlayService.sync(ctx, this);
-        if (left && !stage.active()) disconnect();
+        if (left && !active()) disconnect();
         refresh();
     }
 
     // ---- connection
 
     void connect(boolean choose) {
+        choices = null;
         connecting = true;
         connected = false;
         stage.clearCap();
@@ -114,6 +136,7 @@ final class Hub implements BleCap.Listener {
     }
 
     void disconnect() {
+        choices = null;
         ble.disconnect();
         stage.clearCap();
         connected = connecting = false;
@@ -126,7 +149,13 @@ final class Hub implements BleCap.Listener {
     @Override public void onChoose(List<BleCap.Found> caps) {
         status = "Choose a cap";
         refresh();
-        if (ui != null) ui.choose(caps); else disconnect();
+        choices = caps;
+        if (ui != null) ui.choose(caps); else if (left) disconnect();
+    }
+
+    void choose(BleCap.Found f) {
+        choices = null;
+        ble.choose(f);
     }
 
     @Override public void onConnected(String name, Panel p) {
@@ -158,6 +187,7 @@ final class Hub implements BleCap.Listener {
     }
 
     @Override public void onDisconnected(String why) {
+        choices = null;
         connected = connecting = false;
         stage.clearCap();
         status = why;
@@ -242,6 +272,154 @@ final class Hub implements BleCap.Listener {
     void message(String m) { if (ui != null) ui.message(m); }
 
     int speed() { return prefs.getInt("speed", 128); }
+
+    // ---- playlist and countdown
+
+    private static final int[] SECONDS = {15, 30, 60, 120, 300, 600};
+
+    void play(Done done) {
+        int want = ++plays;
+        int every = Math.min(Math.max(prefs.getInt("every", 2), 0), SECONDS.length - 1);
+        tracks(playlist(), (t, err) -> {
+            if (want != plays) { done.done(null); return; } // changed or stopped meanwhile
+            try {
+                if (err != null) throw new Exception(err);
+                stage.play(t, SECONDS[every], prefs.getBoolean("shuffle", false));
+                prefs.edit().putLong("playingAt", System.currentTimeMillis()).apply();
+                done.done(null);
+            } catch (Exception e) {
+                done.done(String.valueOf(e.getMessage()));
+            }
+        });
+    }
+
+    void stopPlaying() { plays++; stage.stop(); }
+
+    String afterRef() { return prefs.getString("cdThen", "party:nyfireworks"); }
+
+    /** Starts a countdown; style 0 is the plain 10…1, then come the sequences. */
+    void arm(long at, int style, Done done) {
+        int want = ++arms;
+        tracks(List.of(afterRef()), (t, err) -> {
+            if (want != arms) { done.done(null); return; }
+            try {
+                if (err != null) throw new Exception(err);
+                if (style <= 0 || style > Ledcap.sequenceCount()) stage.arm(at, panelH, panelW, t);
+                else stage.armSequence(style - 1, at, panelH, panelW, t);
+                prefs.edit().putLong("armedAt", at).putInt("armedStyle", style).apply();
+                done.done(null);
+            } catch (Exception e) {
+                done.done(String.valueOf(e.getMessage()));
+            }
+        });
+    }
+
+    void disarm() { arms++; stage.disarm(); }
+
+    /** Android ended the app while something was running: carry on where it was. */
+    private void restore() {
+        long now = System.currentTimeMillis(), at = prefs.getLong("armedAt", 0), since = prefs.getLong("playingAt", 0);
+        boolean arm = at > now + 6000, play = since > now - 12 * 3600_000L && !playlist().isEmpty();
+        if (!arm && !play) {
+            prefs.edit().remove("armedAt").remove("playingAt").apply();
+            return;
+        }
+        restoring = true;
+        onLog("carrying on after a restart");
+        int[] left = {(arm ? 1 : 0) + (play ? 1 : 0)};
+        Done one = err -> {
+            if (err != null) onLog("couldn't carry on: " + err);
+            if (--left[0] == 0) { restoring = false; stageChanged(); }
+        };
+        if (arm) arm(at, prefs.getInt("armedStyle", 0), one);
+        if (play) play(one);
+        if (ctx.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == android.content.pm.PackageManager.PERMISSION_GRANTED) ble.resume();
+    }
+
+    // ---- pictures
+
+    private static final int MAX_FILE = 50 << 20, MAX_SIDE = 2048;
+
+    /** Reads a picture another app offers. Only the latest one counts. */
+    void loadPicture(android.net.Uri uri, int fit) {
+        int want = ++picReads;
+        picture = null;
+        picBytes = null;
+        pictureError = "Opening…";
+        if (ui != null) ui.pictureChanged();
+        main.postDelayed(() -> {
+            if (want != picReads || picBytes != null || !"Opening…".equals(pictureError)) return;
+            pictureError = "Still waiting for the picture. If it's stored online, check the connection or choose another.";
+            if (ui != null) ui.pictureChanged();
+        }, 10000);
+        reading.execute(() -> {
+            byte[] all = null;
+            String err = null;
+            try (java.io.InputStream in = ctx.getContentResolver().openInputStream(uri)) {
+                if (in == null) throw new Exception("the file can't be read");
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[65536];
+                for (int n; (n = in.read(buf)) > 0; ) {
+                    out.write(buf, 0, n);
+                    if (out.size() > MAX_FILE) throw new Exception("it's larger than 50 MB");
+                    if (want != picReads) return;
+                }
+                all = shrink(out.toByteArray());
+            } catch (Exception | OutOfMemoryError e) {
+                err = "Couldn't open the picture: " + e.getMessage();
+            }
+            byte[] got = all;
+            String m = err;
+            main.post(() -> {
+                if (want != picReads) return;
+                picBytes = got;
+                pictureError = m;
+                if (got != null) renderPicture(fit); else if (ui != null) ui.pictureChanged();
+            });
+        });
+    }
+
+    /** Lets Android decode everything but GIFs: it reads more formats, turns phone photos upright, and scales huge ones down. */
+    private static byte[] shrink(byte[] b) {
+        if (b.length > 3 && b[0] == 'G' && b[1] == 'I' && b[2] == 'F') return b;
+        try {
+            Bitmap bm = android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(b)), (d, info, src) -> {
+                d.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);
+                int side = Math.max(info.getSize().getWidth(), info.getSize().getHeight());
+                if (side > MAX_SIDE) d.setTargetSampleSize((side + MAX_SIDE - 1) / MAX_SIDE);
+            });
+            java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
+            bm.compress(Bitmap.CompressFormat.PNG, 100, png);
+            bm.recycle();
+            return png.toByteArray();
+        } catch (java.io.IOException e) {
+            return b; // the Go core says what's wrong with it
+        }
+    }
+
+    /** Scales the picture to the panel in the background; only the latest request counts. */
+    void renderPicture(int fit) {
+        byte[] bytes = picBytes;
+        if (bytes == null) return;
+        int gen = ++picGen, h = panelH, w = panelW;
+        background.execute(() -> {
+            Picture p = null;
+            String err = null;
+            try {
+                p = Ledcap.loadPicture(bytes, h, w, fit);
+            } catch (Exception e) {
+                err = "Couldn't use the picture: " + e.getMessage();
+            }
+            Picture r = p;
+            String m = err;
+            main.post(() -> {
+                if (gen != picGen || bytes != picBytes) return;
+                picture = r;
+                pictureError = m;
+                if (ui != null) ui.pictureChanged();
+            });
+        });
+    }
 
     // ---- saved things
 
@@ -354,8 +532,11 @@ final class Hub implements BleCap.Listener {
         Bitmap[] into = thumbs;
         int h = panelH, w = panelW;
         background.execute(() -> {
-            Bitmap b = LedView.bitmap(Ledcap.partyThumb(i, h, w), w, h, 8);
-            main.post(() -> { into[i] = b; cb.got(i, b); });
+            Bitmap b = into[i]; // another list may have asked for it first
+            if (b == null) b = LedView.bitmap(Ledcap.partyThumb(i, h, w), w, h, Math.max(1, Math.min(8, 512 / w)));
+            Bitmap done = b;
+            into[i] = done;
+            main.post(() -> cb.got(i, done));
         });
     }
 }

@@ -106,14 +106,21 @@ final class DrawPage {
         new MaterialAlertDialogBuilder(a).setTitle("Save drawing").setView(box)
                 .setPositiveButton("Save", (d, w) -> {
                     String n = e.getText().toString().trim();
-                    if (n.isEmpty()) n = "Drawing " + (hub.drawings().size() + 1);
                     Drawings all = hub.drawings();
-                    all.put(n, hub.editor);
-                    hub.saveDrawings(all);
-                    hub.drawingName = n;
-                    update();
-                    a.message("Saved. You can add it to the playlist.");
+                    for (long i = all.size() + 1; n.isEmpty(); i++) if (all.find("Drawing " + i) < 0) n = "Drawing " + i;
+                    String to = n;
+                    if (all.find(n) < 0 || n.equals(hub.drawingName)) { store(all, n); return; }
+                    new MaterialAlertDialogBuilder(a).setTitle("Replace “" + n + "”?").setMessage("There's already a drawing with this name.")
+                            .setPositiveButton("Replace", (x, y) -> store(all, to)).setNegativeButton("Cancel", null).show();
                 }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void store(Drawings all, String n) {
+        all.put(n, hub.editor);
+        hub.saveDrawings(all);
+        hub.drawingName = n;
+        update();
+        a.message("Saved. You can add it to the playlist.");
     }
 
     private void open() {

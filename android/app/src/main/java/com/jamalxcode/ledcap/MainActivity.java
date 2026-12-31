@@ -1,13 +1,12 @@
 package com.jamalxcode.ledcap;
 
 import android.Manifest;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
@@ -24,7 +23,9 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.IntentCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -53,8 +54,6 @@ import com.jamalxcode.ledcap.core.ledcap.Picture;
 import com.jamalxcode.ledcap.core.ledcap.Show;
 
 
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -94,7 +93,7 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
     private int word = -1; // the word being coloured, -1 for all
     private ColorChips colors;
     private ChipGroup wordChips;
-    private int picGen, fitIdx, protoIdx, occasion;
+    private int fitIdx, protoIdx, occasion;
     private MaterialSwitch thin;
     private LedView preview, picPreview, partyPreview;
     private Slider bright, speed;
@@ -103,6 +102,9 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
     private final List<View> needsCap = new ArrayList<>();
     private DrawPage draw;
     private PlaylistPage playlist;
+    private AlertDialog chooser;
+    private boolean filling; // the app, not the user, is writing in the panel size fields
+    private final Runnable panelTyped = this::panelTyped, search = this::fillParty;
 
     // ------------------------------------------------------------------ layout
 
@@ -160,6 +162,7 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
     }
 
     private void showPage(int p) {
+        flushPanel();
         page = p;
         prefs.edit().putInt("page", p).apply();
         for (int i = 0; i < pages.length; i++) pages[i].setVisibility(i == p ? View.VISIBLE : View.GONE);
@@ -312,7 +315,7 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
             prefs.edit().putInt("partyOccasion", occasion).apply();
             if (query().isEmpty()) fillParty(); else partySearch.setText("");
         });
-        partySearch.addTextChangedListener(watcher(this::fillParty));
+        partySearch.addTextChangedListener(watcher(() -> { hub.main.removeCallbacks(search); hub.main.postDelayed(search, 150); }));
         fillParty();
         if (hub.partyShow != null) partyPreview.play(hub.partyShow);
         else partyPreview.show(new byte[hub.panelW * hub.panelH * 4], hub.panelW, hub.panelH);
@@ -396,7 +399,7 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
         drawing = prefs.getBoolean("drawing", false);
         mode.check(drawing ? R.id.mode_draw : R.id.mode_photo);
         setDrawing(drawing);
-        if (hub.picBytes != null) renderPicture();
+        if (hub.picBytes != null || hub.pictureError != null) { renderPicture(); pictureChanged(); }
         else picPreview.show(new byte[hub.panelW * hub.panelH * 4], hub.panelW, hub.panelH);
     }
 
@@ -440,7 +443,11 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
         widthEdit = findViewById(R.id.panel_w);
         heightEdit.setText(String.valueOf(hub.panelH));
         widthEdit.setText(String.valueOf(hub.panelW));
-        TextWatcher sizeWatch = watcher(() -> { readPanel(); refreshPreview(); renderPicture(); if (draw != null) draw.update(); });
+        TextWatcher sizeWatch = watcher(() -> { // wait until typing stops: "12" on the way to "128" would crop the drawing
+            if (filling) return;
+            hub.main.removeCallbacks(panelTyped);
+            hub.main.postDelayed(panelTyped, 1200);
+        });
         heightEdit.addTextChangedListener(sizeWatch);
         widthEdit.addTextChangedListener(sizeWatch);
         protoIdx = prefs.getInt("proto", 0);
@@ -468,6 +475,7 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
 
     @Override protected void onStop() {
         playlist.stop();
+        flushPanel();
         hub.saveDraft();
         prefs.edit().putString("lastText", String.valueOf(text.getText())).putString("colorName", color)
                 .putString("effectKey", effect).putBoolean("thin", thin.isChecked()).apply();
@@ -476,6 +484,13 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
     }
 
     @Override protected void onDestroy() {
+        if (chooser != null) { // it opens again on the next screen
+            chooser.setOnDismissListener(null);
+            chooser.dismiss();
+        }
+        hub.main.removeCallbacks(panelTyped);
+        hub.main.removeCallbacks(search);
+        updater.stop();
         hub.detach(this, isFinishing());
         super.onDestroy();
     }
@@ -499,7 +514,13 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
         if (code != REQ_PERMS || res.length == 0) return;
         for (int r : res) {
             if (r != PackageManager.PERMISSION_GRANTED) {
-                message("LED Cap needs the Nearby devices permission to talk to the cap.");
+                Snackbar s = Snackbar.make(fab, "LED Cap needs the Nearby devices permission to talk to the cap.", Snackbar.LENGTH_LONG);
+                if (fab.isShown()) s.setAnchorView(fab);
+                if (!shouldShowRequestPermissionRationale(Manifest.permission.BLUETOOTH_CONNECT)) { // Android won't ask again
+                    s.setDuration(Snackbar.LENGTH_INDEFINITE).setAction("Settings", v -> startActivity(new Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))));
+                }
+                s.show();
                 return;
             }
         }
@@ -508,7 +529,7 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
 
     /** For the "playing" notification. Everything works without it. */
     void askNotifications() {
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        if (!isDestroyed() && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                 && !prefs.getBoolean("askedNotify", false)) {
             prefs.edit().putBoolean("askedNotify", true).apply();
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFY);
@@ -519,10 +540,12 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
         String[] names = caps.stream().map(f -> f.name + "\n" + f.address()
                 + (f.address().equals(prefs.getString("cap", "")) ? " · last used" : "")).toArray(String[]::new);
         boolean[] done = {false};
-        new MaterialAlertDialogBuilder(this).setTitle("Which cap is yours?")
-                .setItems(names, (d, i) -> { done[0] = true; hub.ble.choose(caps.get(i)); })
+        if (chooser != null) chooser.setOnDismissListener(null);
+        if (chooser != null) chooser.dismiss();
+        chooser = new MaterialAlertDialogBuilder(this).setTitle("Which cap is yours?")
+                .setItems(names, (d, i) -> { done[0] = true; hub.choose(caps.get(i)); })
                 .setNegativeButton("Cancel", null)
-                .setOnDismissListener(d -> { if (!done[0]) hub.disconnect(); })
+                .setOnDismissListener(d -> { chooser = null; if (!done[0]) hub.disconnect(); })
                 .show();
     }
 
@@ -546,11 +569,15 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
         }
         if (hub.connected && !heightEdit.hasFocus() && !widthEdit.hasFocus()
                 && !(hub.panelH + "x" + hub.panelW).equals(heightEdit.getText() + "x" + widthEdit.getText())) {
-            int h = hub.panelH, w = hub.panelW;
-            heightEdit.setText(String.valueOf(h));
-            hub.setPanel(h, w);
-            widthEdit.setText(String.valueOf(w));
+            filling = true;
+            heightEdit.setText(String.valueOf(hub.panelH));
+            widthEdit.setText(String.valueOf(hub.panelW));
+            filling = false;
+            hub.main.removeCallbacks(panelTyped);
+            refreshPreview();
+            renderPicture();
             fillParty();
+            draw.update();
         }
         if (hub.partyInfo != null) partyInfo.setText(hub.partyInfo);
         updateEffects();
@@ -559,6 +586,21 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
     }
 
     // ------------------------------------------------------------------ message
+
+    private void panelTyped() {
+        readPanel();
+        refreshPreview();
+        renderPicture();
+        fillParty();
+        draw.update();
+    }
+
+    /** Applies a panel size that was typed just now. */
+    private void flushPanel() {
+        if (!hub.main.hasCallbacks(panelTyped)) return;
+        hub.main.removeCallbacks(panelTyped);
+        panelTyped();
+    }
 
     private void readPanel() {
         try {
@@ -694,7 +736,11 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.setType("image/*");
-        startActivityForResult(i, REQ_PICTURE);
+        try {
+            startActivityForResult(i, REQ_PICTURE);
+        } catch (ActivityNotFoundException e) {
+            message("This phone has no app to choose pictures with.");
+        }
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
@@ -706,7 +752,7 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
 
     private void handleShare(Intent i) {
         if (i != null && Intent.ACTION_SEND.equals(i.getAction()) && i.getType() != null && i.getType().startsWith("image/")) {
-            Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class);
+            Uri u = IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri.class);
             if (u != null) {
                 nav.setSelectedItemId(R.id.nav_picture);
                 loadPicture(u);
@@ -716,52 +762,20 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
 
     private void loadPicture(Uri uri) {
         this.<MaterialButtonToggleGroup>findViewById(R.id.pic_mode).check(R.id.mode_photo);
-        picInfo.setText("Opening…");
-        hub.background.execute(() -> {
-            try (InputStream in = getContentResolver().openInputStream(uri)) {
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
-                byte[] buf = new byte[65536];
-                for (int n; in != null && (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
-                byte[] all = out.toByteArray();
-                runOnUiThread(() -> { hub.picBytes = all; renderPicture(); });
-            } catch (Exception e) {
-                runOnUiThread(() -> picInfo.setText("Couldn't open the picture: " + e.getMessage()));
-            }
-        });
+        hub.loadPicture(uri, fitIdx);
     }
 
-    /** Scales the picture to the panel in the background; only the latest request counts. */
     private void renderPicture() {
-        if (hub.picBytes == null || picInfo == null || picPreview == null) return;
         prefs.edit().putInt("fit", fitIdx).apply();
-        byte[] bytes = hub.picBytes;
-        int gen = ++picGen, h = hub.panelH, w = hub.panelW, fit = fitIdx;
-        hub.background.execute(() -> {
-            Picture p = null;
-            String err = null;
-            try {
-                try {
-                    p = Ledcap.loadPicture(bytes, h, w, fit);
-                } catch (Exception notPngJpegGif) {
-                    // HEIC, WebP…: let Android decode it, then pass it on as PNG
-                    Bitmap bm = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-                    if (bm == null) throw notPngJpegGif;
-                    ByteArrayOutputStream png = new ByteArrayOutputStream();
-                    bm.compress(Bitmap.CompressFormat.PNG, 100, png);
-                    p = Ledcap.loadPicture(png.toByteArray(), h, w, fit);
-                }
-            } catch (Exception | OutOfMemoryError e) {
-                err = "Couldn't use the picture: " + e.getMessage();
-            }
-            Picture r = p;
-            String m = err;
-            runOnUiThread(() -> {
-                if (gen != picGen) return;
-                if (m != null) { picInfo.setText(m); return; }
-                hub.picture = r;
-                showPicture();
-            });
-        });
+        hub.renderPicture(fitIdx);
+    }
+
+    @Override public void pictureChanged() {
+        if (hub.picture != null) showPicture();
+        else if (hub.pictureError != null) {
+            picInfo.setText(hub.pictureError);
+            picPreview.show(new byte[hub.panelW * hub.panelH * 4], hub.panelW, hub.panelH);
+        }
     }
 
     private void showPicture() {

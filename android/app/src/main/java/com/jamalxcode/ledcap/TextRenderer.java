@@ -20,6 +20,8 @@ import java.util.List;
 
 /** Draws text with Android's own fonts (colour emoji, Arabic, every script), then hands the bitmap to Go. */
 final class TextRenderer {
+    /** Longer messages don't fit the cap, and drawing them would run out of memory. */
+    private static final int MAX = 300;
     static final String[] COLOR_NAMES = {"white", "red", "green", "blue", "yellow", "cyan", "magenta", "rainbow"};
     private static final int[] COLORS = {Color.WHITE, Color.RED, Color.GREEN, Color.BLUE, Color.YELLOW, Color.CYAN, Color.MAGENTA};
     private static final int[] RAINBOW = {Color.RED, Color.YELLOW, Color.GREEN, Color.CYAN, Color.BLUE, Color.MAGENTA};
@@ -32,6 +34,7 @@ final class TextRenderer {
 
     static Image render(String text, String color, List<String> words, boolean bold, int height, int panelW) throws Exception {
         text = text.replace('\n', ' ');
+        if (text.length() > MAX) text = text.substring(0, Character.isHighSurrogate(text.charAt(MAX - 1)) ? MAX - 1 : MAX);
         if (text.isEmpty()) text = " ";
         TextPaint p = new TextPaint(TextPaint.ANTI_ALIAS_FLAG);
         p.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);

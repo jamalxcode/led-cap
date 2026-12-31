@@ -71,6 +71,7 @@
                         android:layout_height="wrap_content"
                         android:imeOptions="actionSend"
                         android:inputType="text"
+                        android:maxLength="300"
                         android:maxLines="1" />
                 </com.google.android.material.textfield.TextInputLayout>
 
@@ -200,6 +201,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:inputType="textPersonName|textCapWords"
+                            android:maxLength="40"
                             android:maxLines="1" />
                     </com.google.android.material.textfield.TextInputLayout>
                     <com.google.android.material.textfield.TextInputLayout
@@ -210,6 +212,7 @@
                         android:hint="Age">
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/party_age"
+                            android:maxLength="3"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:inputType="number"

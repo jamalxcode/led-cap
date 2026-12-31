@@ -22,7 +22,6 @@ import java.util.Locale;
 /** The Playlist page: a countdown to a time of day, and shows that take turns. */
 final class PlaylistPage {
     private static final String[] EVERY = {"15 seconds", "30 seconds", "1 minute", "2 minutes", "5 minutes", "10 minutes"};
-    private static final int[] SECONDS = {15, 30, 60, 120, 300, 600};
     private static final String TIME_TAG = "time";
 
     private final MainActivity a;
@@ -32,7 +31,7 @@ final class PlaylistPage {
     private final LinearLayout items;
     private final LedView show;
     private final MaterialButton tryIt;
-    private int lastIndex = -2, plays, style, previews;
+    private int lastIndex = -2, style, previews;
     private boolean started;
     private final Runnable tick = this::tick;
 
@@ -83,7 +82,7 @@ final class PlaylistPage {
             refresh();
         }));
         start.setOnClickListener(v -> {
-            if (hub.stage.armed()) { hub.stage.disarm(); return; }
+            if (hub.stage.armed()) { hub.disarm(); return; }
             arm(target());
         });
 
@@ -109,17 +108,7 @@ final class PlaylistPage {
     }
 
     private void arm(long at) {
-        int want = style;
-        hub.tracks(List.of(thenRef()), (t, err) -> {
-            try {
-                if (err != null) throw new Exception(err);
-                if (want == 0) hub.stage.arm(at, hub.panelH, hub.panelW, t);
-                else hub.stage.armSequence(want - 1, at, hub.panelH, hub.panelW, t);
-                a.askNotifications();
-            } catch (Exception e) {
-                a.message(e.getMessage());
-            }
-        });
+        hub.arm(at, style, err -> { if (err == null) a.askNotifications(); else hub.message(err); });
     }
 
     /** Plays a short version of the chosen style on the screen. */
@@ -139,7 +128,6 @@ final class PlaylistPage {
 
     private int hour() { return hub.prefs.getInt("cdHour", 0); }
     private int minute() { return hub.prefs.getInt("cdMinute", 0); }
-    private String thenRef() { return hub.prefs.getString("cdThen", "party:nyfireworks"); }
 
     private void setTime(int h, int m) {
         hub.prefs.edit().putInt("cdHour", h).putInt("cdMinute", m).apply();
@@ -167,30 +155,18 @@ final class PlaylistPage {
     /** Applies a change to a playlist that's playing. */
     private void restart() {
         if (!hub.stage.playing()) return;
-        if (hub.playlist().isEmpty()) hub.stage.stop(); else play();
+        if (hub.playlist().isEmpty()) hub.stopPlaying(); else play();
     }
 
     void toggle() {
-        if (hub.stage.playing()) { plays++; hub.stage.stop(); return; }
+        if (hub.stage.playing()) { hub.stopPlaying(); return; }
         if (hub.playlist().isEmpty()) { a.message("Add some shows first."); return; }
         play();
         a.askNotifications();
         if (!hub.connected) a.message("It starts as soon as the cap is connected.");
     }
 
-    private void play() {
-        int want = ++plays;
-        int every = Math.min(Math.max(hub.prefs.getInt("every", 2), 0), SECONDS.length - 1);
-        hub.tracks(hub.playlist(), (t, err) -> {
-            if (want != plays) return; // changed or stopped meanwhile
-            try {
-                if (err != null) throw new Exception(err);
-                hub.stage.play(t, SECONDS[every], hub.prefs.getBoolean("shuffle", false));
-            } catch (Exception e) {
-                a.message(e.getMessage());
-            }
-        });
-    }
+    private void play() { hub.play(err -> { if (err != null) hub.message(err); }); }
 
     private void drawItems() {
         items.removeAllViews();
@@ -215,7 +191,7 @@ final class PlaylistPage {
         boolean armed = hub.stage.armed(), playing = hub.stage.playing();
         long at = armed ? hub.stage.atMillis() : target();
         time.setText(hub.clock(at));
-        then.setText("Then: " + hub.title(thenRef()));
+        then.setText("Then: " + hub.title(hub.afterRef()));
         time.setEnabled(!armed);
         midnight.setEnabled(!armed);
         then.setEnabled(!armed);

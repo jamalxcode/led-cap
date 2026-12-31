@@ -75,9 +75,10 @@ final class BleCap {
     private ScanCallback scanCb;
     private Found current;
     private boolean want, choosing, reconnecting, retried;
+    private int tries; // reconnect attempts since the connection was lost
     private Link link;
     private Cap cap;
-    private final Runnable decide = this::decide, timeout = this::timeout, reopen = this::reopen;
+    private final Runnable decide = this::decide, timeout = this::timeout, reopen = this::reopen, lookedEnough = () -> lost(0);
 
     BleCap(Context ctx, SharedPreferences prefs, Listener listener) {
         this.ctx = ctx.getApplicationContext();
@@ -86,12 +87,19 @@ final class BleCap {
         this.ctx.registerReceiver(new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) {
                 int st = i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1);
+                if (st == BluetoothAdapter.STATE_OFF && scanCb != null && !reconnecting) { // switched off while searching
+                    disconnect();
+                    listener.onDisconnected(OFF);
+                    return;
+                }
                 if (!want || current == null) return;
                 if (st == BluetoothAdapter.STATE_OFF) { if (cap != null || reconnecting) lost(5000); else if (link != null) closed(link, -5); }
                 if (st == BluetoothAdapter.STATE_ON && reconnecting) reopen();
             }
         }, new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED));
     }
+
+    private static final String OFF = "Bluetooth is off. Turn it on and try again.";
 
     Cap cap() { return cap; }
 
@@ -109,7 +117,7 @@ final class BleCap {
         BluetoothAdapter ad = adapter();
         scanner = ad == null ? null : ad.getBluetoothLeScanner();
         if (scanner == null) {
-            listener.onDisconnected("Bluetooth is off. Turn it on and try again.");
+            listener.onDisconnected(OFF);
             return;
         }
         want = true;
@@ -125,11 +133,19 @@ final class BleCap {
                 if (this != scanCb) return;
                 stopScan();
                 want = false;
-                listener.onDisconnected("Bluetooth scan failed (" + code + ")");
+                listener.onDisconnected(code == SCAN_FAILED_SCANNING_TOO_FREQUENTLY
+                        ? "Android limits how often an app may search. Wait half a minute and try again."
+                        : "The Bluetooth search failed (" + code + "). Switch Bluetooth off and on, then try again.");
             }
         };
         scanCb = cb;
-        scanner.startScan(null, new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), cb);
+        try {
+            scanner.startScan(null, new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), cb);
+        } catch (RuntimeException e) { // Bluetooth was switched off, or the permission taken away, just now
+            disconnect();
+            listener.onDisconnected("Couldn't search for the cap: " + e.getMessage());
+            return;
+        }
         main.postDelayed(timeout, 12000);
     }
 
@@ -170,6 +186,7 @@ final class BleCap {
     private void stopScan() {
         main.removeCallbacks(timeout);
         main.removeCallbacks(decide);
+        main.removeCallbacks(lookedEnough);
         if (scanner != null && scanCb != null) {
             try { scanner.stopScan(scanCb); } catch (Exception ignored) { }
         }
@@ -182,9 +199,24 @@ final class BleCap {
         want = true;
         retried = false;
         current = f;
-        prefs.edit().putString("cap", f.address()).apply();
+        prefs.edit().putString("cap", f.address()).putString("capName", f.name).apply();
         listener.onStatus("Connecting to " + f.name + "…");
         open(false);
+    }
+
+    /** Goes back to the remembered cap without searching, and keeps trying. False if there is none. */
+    boolean resume() {
+        String address = prefs.getString("cap", ""), name = prefs.getString("capName", "");
+        BluetoothManager bm = ctx.getSystemService(BluetoothManager.class);
+        BluetoothAdapter ad = bm == null ? null : bm.getAdapter();
+        if (ad == null || name.isEmpty() || !BluetoothAdapter.checkBluetoothAddress(address)) return false;
+        disconnect();
+        current = new Found();
+        current.device = ad.getRemoteDevice(address);
+        current.name = name;
+        want = true;
+        lost(0);
+        return true;
     }
 
     // ---- the connection (main thread)
@@ -193,9 +225,13 @@ final class BleCap {
         drop();
         Link l = link = new Link();
         // whenever: Android waits, without a time limit, until the cap is back in range
-        l.gatt = current.device.connectGatt(ctx, whenever, l, BluetoothDevice.TRANSPORT_LE);
+        try {
+            l.gatt = current.device.connectGatt(ctx, whenever, l, BluetoothDevice.TRANSPORT_LE);
+        } catch (RuntimeException e) { // the permission was taken away
+            listener.onLog("connecting failed: " + e.getMessage());
+        }
         if (l.gatt == null) closed(l, -1);
-        else if (!whenever) main.postDelayed(l.stuck, 15000);
+        else main.postDelayed(l.stuck, whenever ? 60000 : reconnecting ? 10000 : 15000);
     }
 
     /** Lets go of the current connection, if any. Whatever still waits for the cap fails at once. */
@@ -216,7 +252,9 @@ final class BleCap {
     }
 
     private void lost(int delay) {
+        if (!reconnecting) tries = 0;
         reconnecting = true;
+        stopScan();
         drop();
         listener.onLost();
         main.postDelayed(reopen, delay);
@@ -226,7 +264,34 @@ final class BleCap {
         main.removeCallbacks(reopen);
         if (!want || current == null || cap != null) return;
         if (adapter() == null) { main.postDelayed(reopen, 5000); return; }
-        open(reconnecting);
+        // Reconnecting takes turns: a direct try is quick when the cap is near; waiting
+        // for it costs little battery when it isn't; and searching helps when Android has
+        // forgotten the cap, for example after Bluetooth was switched off and on.
+        int turn = reconnecting ? tries++ % 3 : 0;
+        if (turn == 2) look(); else open(turn == 1);
+    }
+
+    /** Searches for the lost cap, then connects. */
+    private void look() {
+        BluetoothLeScanner sc = adapter().getBluetoothLeScanner();
+        if (sc == null) { lost(2000); return; }
+        ScanCallback cb = new ScanCallback() {
+            @Override public void onScanResult(int type, ScanResult r) {
+                if (this != scanCb || !r.getDevice().getAddress().equals(current.address())) return;
+                stopScan();
+                current.device = r.getDevice();
+                open(false);
+            }
+            @Override public void onScanFailed(int code) { if (this == scanCb) lost(5000); }
+        };
+        scanner = sc;
+        scanCb = cb;
+        main.postDelayed(lookedEnough, 10000);
+        try {
+            sc.startScan(null, new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), cb);
+        } catch (RuntimeException e) {
+            lost(5000);
+        }
     }
 
     private void closed(Link l, int status) {
@@ -275,11 +340,25 @@ final class BleCap {
         private volatile int writeStatus;
         private final Semaphore writeDone = new Semaphore(0);
         /** Runs if connecting, or a step after it, takes too long. */
-        final Runnable stuck = () -> { listener.onLog("connecting got stuck"); BleCap.this.closed(this, -3); };
+        final Runnable stuck = () -> { listener.onLog("no connection yet, trying again"); BleCap.this.closed(this, -3); };
+        /** Goes on without a bigger packet size if the phone never answers about it. */
+        private final Runnable noMtu = this::discover;
+        private boolean discovering;
+
+        private void discover() {
+            synchronized (this) {
+                if (closed || discovering) return;
+                discovering = true;
+            }
+            main.removeCallbacks(noMtu);
+            BluetoothGatt g = gatt;
+            if (g == null || !g.discoverServices()) fail(-4);
+        }
 
         void close() {
             closed = true;
             main.removeCallbacks(stuck);
+            main.removeCallbacks(noMtu);
             writeStatus = -1;
             writeDone.release();
             BluetoothGatt g = gatt;
@@ -297,12 +376,13 @@ final class BleCap {
 
         @Override public void onConnectionStateChange(BluetoothGatt g, int status, int state) {
             if (closed) return;
+            gatt = g; // this can arrive before connectGatt returns
             if (state == BluetoothProfile.STATE_CONNECTED) {
                 main.post(() -> { // the steps up to ready() get this long together
                     main.removeCallbacks(stuck);
                     if (this == link) main.postDelayed(stuck, 10000);
                 });
-                if (!g.requestMtu(185) && !g.discoverServices()) fail(-4);
+                if (g.requestMtu(185)) main.postDelayed(noMtu, 3000); else discover();
             } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
                 fail(status);
             }
@@ -310,8 +390,7 @@ final class BleCap {
 
         @Override public void onMtuChanged(BluetoothGatt g, int newMtu, int status) {
             if (status == BluetoothGatt.GATT_SUCCESS) mtu = newMtu;
-            if (closed || ch != null) return; // the cap may change it again later
-            if (!g.discoverServices()) fail(-4);
+            discover(); // once: the cap may change the size again later
         }
 
         @Override public void onServicesDiscovered(BluetoothGatt g, int status) {
@@ -337,6 +416,7 @@ final class BleCap {
         }
 
         @Override public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor d, int status) {
+            if (status != BluetoothGatt.GATT_SUCCESS) listener.onLog("asking for replies failed (" + status + ")");
             main.post(() -> ready(this));
         }
 

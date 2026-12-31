@@ -338,3 +338,25 @@ All releases use the key Android Studio made on the author's Mac. The build scri
 its own copy in `~/Library/Application Support/LED Cap signing/`, and fails if the APK's
 certificate isn't the published one. Back that folder up: without it, phones would have to
 uninstall and reinstall. It must never be in this repository.
+
+## Version 1.8.1: Android review
+
+- **Reconnecting takes turns** between a direct try (10 s), a waiting one (60 s) and a
+  search (10 s). After Bluetooth is switched off and on, Android forgets the kind of
+  address a cap has, and only a search finds it again.
+- **Surviving a restart.** The time of a running countdown or playlist is saved. If
+  Android ends the app, the service restarts it, goes straight to the remembered cap
+  and carries on. Playlists older than 12 hours are not resumed.
+- **Pictures** are read on their own threads, so one that never arrives blocks nothing.
+  Android decodes everything but GIFs: scaled down if huge, and the right way up. A
+  long GIF only keeps the frames that are used.
+- **Updates** can be cancelled, show progress and give up on a stalled connection.
+- **Screen rebuilds** (rotation, dark mode) keep the cap chooser and the picture.
+- **Limits:** messages of 300 characters, picture files of 50 MB. A panel size applies
+  once typing stops, so it no longer crops a drawing halfway.
+- **Android 12:** sharing a picture and installing an update used a call that only
+  exists from Android 13.
+
+Tested with two emulators, one acting as an iLed cap over Bluetooth: dropped links,
+Bluetooth off and on, a frozen and a silent cap, the app killed mid-countdown, and
+5,500 random taps. Not tested on Android 12 to 14.

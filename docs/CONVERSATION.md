@@ -131,3 +131,6 @@ code plus separate iOS and Google Play QR codes.
     Countdown page, with a preview, a rehearsal button, and party shows until 23:59.
 27. **"update readme convo git with links for downloads"** Items 24 to 26 released as
     v1.8.0, with this log, the README and its download links brought up to date.
+28. **"do a through review of android app for any issues, locking, recovering in case
+    of problems, bugs"** Version 1.8.1: crashes, stuck states and slow recovery fixed,
+    and a countdown now survives Android closing the app. See DESIGN.md.
