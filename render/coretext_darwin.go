@@ -87,7 +87,7 @@ func SystemText(s string, o Options) (protocol.Frame444, error) {
 	if err := checkOptions(o); err != nil {
 		return protocol.Frame444{}, err
 	}
-	runs, err := colorRuns(s, o.Color)
+	runs, err := colorRuns(s, o)
 	if err != nil {
 		return protocol.Frame444{}, err
 	}
@@ -116,49 +116,40 @@ func SystemText(s string, o Options) (protocol.Frame444, error) {
 	arr := unsafe.Slice(cr, len(runs))
 	for i, r := range runs {
 		arr[i] = C.ctRun{start: C.long(r.start), len: C.long(r.n),
-			r: C.double(b2f(r.c[0])), g: C.double(b2f(r.c[1])), b: C.double(b2f(r.c[2]))}
+			r: C.double(r.c[0]) / 255, g: C.double(r.c[1]) / 255, b: C.double(r.c[2]) / 255}
 	}
 	buf := make([]byte, w*o.Height*4)
 	C.ct_draw(cs, C.double(size), bold, cr, C.int(len(runs)),
 		(*C.uchar)(unsafe.Pointer(&buf[0])), C.int(w), C.int(o.Height), C.double(x), C.double(baseline))
 
-	return FrameFromRGBA(buf, w, o.Height), nil
-}
-
-func b2f(b bool) float64 {
-	if b {
-		return 1
+	var cols []protocol.RGB
+	for _, r := range runs {
+		cols = append(cols, r.c)
 	}
-	return 0
+	return FrameFromRGBA(buf, w, o.Height, CustomColors(cols)...), nil
 }
 
 type colorRun struct {
 	start, n int // UTF-16 units
-	c        protocol.Pixel
+	c        protocol.RGB
 }
 
-// colorRuns gives each character its colour (one run, or one per character for rainbow).
-func colorRuns(s, name string) ([]colorRun, error) {
-	col, isRainbow, err := lookupColor(name)
+// colorRuns gives each character its colour, as one run per character.
+func colorRuns(s string, o Options) ([]colorRun, error) {
+	runes := []rune(s)
+	cols, err := runeColors(runes, o)
 	if err != nil {
 		return nil, err
 	}
-	var runs []colorRun
-	pos, k := 0, 0
-	for _, r := range s {
+	runs := make([]colorRun, 0, len(runes)+1)
+	pos := 0
+	for i, r := range runes {
 		n := len(utf16.Encode([]rune{r}))
-		c := col
-		if isRainbow {
-			c = rainbow[k%len(rainbow)]
-			if r != ' ' && r != 0x200D && (r < 0xFE00 || r > 0xFE0F) {
-				k++
-			}
-		}
-		runs = append(runs, colorRun{pos, n, c})
+		runs = append(runs, colorRun{pos, n, cols[i]})
 		pos += n
 	}
 	if len(runs) == 0 {
-		runs = append(runs, colorRun{0, 0, col})
+		runs = append(runs, colorRun{})
 	}
 	return runs, nil
 }

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"image"
 	"image/color"
 
 	"fyne.io/fyne/v2"
@@ -87,6 +86,17 @@ func caption(s string) *widget.Label {
 	return l
 }
 
+// tag is a caption that stays on one line, for the ends of a slider.
+func tag(s string) *widget.Label {
+	l := caption(s)
+	l.Wrapping = fyne.TextWrapOff
+	return l
+}
+
+func wide(w float32, o fyne.CanvasObject) fyne.CanvasObject {
+	return container.NewGridWrap(fyne.NewSize(w, o.MinSize().Height), o)
+}
+
 // pageView is one sidebar destination: title, scrolling body, and a bottom
 // bar with the actions on the right (primary action last).
 func pageView(title, subtitle string, body fyne.CanvasObject, actions ...fyne.CanvasObject) fyne.CanvasObject {
@@ -115,13 +125,6 @@ func ledBox(img *canvas.Image) fyne.CanvasObject {
 	s := container.NewHScroll(container.NewCenter(img))
 	s.SetMinSize(fyne.NewSize(480, 140))
 	return container.NewStack(bg, container.NewPadded(s))
-}
-
-func newLEDImage() *canvas.Image {
-	img := canvas.NewImageFromImage(image.NewRGBA(image.Rect(0, 0, 1, 1)))
-	img.FillMode = canvas.ImageFillOriginal
-	img.ScaleMode = canvas.ImageScalePixels
-	return img
 }
 
 // nav is one sidebar entry.

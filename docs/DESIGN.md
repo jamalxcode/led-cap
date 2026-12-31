@@ -296,11 +296,45 @@ look modern while following Android's.
   dialogs for updates and the log.
 - Layouts are XML (`res/layout`), with Material icons as vector drawables.
 
-## Possible next steps
+## Version 1.8: staying connected, playlists, drawing
 
-- Capture real traffic from the official app (Android "Bluetooth HCI snoop log") to
-  confirm the hat's dialect and test against it.
-- Full 4-bit colour picker (the iLed dialect supports 4096 colours).
-- Images and GIF animations (cmd `03`/`04`). The payload builders already exist in
-  `protocol`.
-- Per-word colour markup like `<red>HI <blue>THERE`.
+**Never hang, recover quickly.** A Bluetooth write can block for ever if the link dies at
+the wrong moment, and macOS doesn't announce it when Bluetooth is switched off. So:
+
+- `session.writeChunk` gives up after 5 s, or at once when the session is aborted.
+- A failed write, or no answer after three tries, makes the session *dead*: it closes
+  (everything queued fails immediately) and `OnDead` tells the app to drop the link and
+  reconnect. An upload stops after 50 repeat requests.
+- The Mac app also checks every 2 s that the link is alive, and `ble.Connect` always
+  returns within 20 s.
+- To reconnect, the Mac scans for the remembered cap, because the cap only advertises when
+  it's on and free. Android uses `autoConnect`, which costs little battery.
+- `connGen` on the Mac makes results from an abandoned attempt harmless.
+
+**Stage** (`stage/`) is one goroutine that runs the playlist and the countdown for both
+apps. While no cap is connected it waits. It works from the wall clock in 200 ms steps, so
+sleep or a clock change can't leave it stuck.
+
+**Countdown timing.** The cap plays a program once it has the last packet, so
+`SendTimed` uploads early and delays the packets so that the last one arrives at zero minus
+ten seconds. The upload rate is measured from earlier uploads. If there's too little time
+for ten numbers it starts lower. About 4 s after zero the chosen show replaces the
+countdown, before the program loops. *Not yet confirmed on the real cap: whether it
+tolerates the short waits between packets, and any delay before it starts playing.*
+
+**Sequences** (`party/midnight.go`) last two minutes, but the cap holds only 32 frames, so
+they are sent in parts. The five timed parts cover −60 s to +10 s, and one part holds the
+last ten seconds and the year, so nothing has to be sent at midnight itself. The
+celebration parts are ordinary looping shows. A late part joins at the right second
+(`Part.From`), and a part that would delay the midnight one is left out. Each timed part
+holds its last frame a little, so a late successor doesn't make it start again. *Whether
+the cap keeps playing while it receives the next part is not yet confirmed.*
+
+**Colours** are names, `rainbow` or `#RRGGBB`, per message or per word. Soft edges snap to
+the custom colour they belong to (`render.snap`); 1-bit caps get the nearest of 7 colours.
+
+**Signing.** Android only installs an update signed with the same key as the installed app.
+All releases use the key Android Studio made on the author's Mac. The build script now keeps
+its own copy in `~/Library/Application Support/LED Cap signing/`, and fails if the APK's
+certificate isn't the published one. Back that folder up: without it, phones would have to
+uninstall and reinstall. It must never be in this repository.

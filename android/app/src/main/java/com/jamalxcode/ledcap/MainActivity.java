@@ -9,16 +9,12 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.TypedValue;
-import android.view.LayoutInflater;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
@@ -51,44 +47,35 @@ import com.google.android.material.snackbar.Snackbar;
 import com.google.android.material.textfield.MaterialAutoCompleteTextView;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
-import com.jamalxcode.ledcap.core.ledcap.Cap;
 import com.jamalxcode.ledcap.core.ledcap.Image;
 import com.jamalxcode.ledcap.core.ledcap.Ledcap;
-import com.jamalxcode.ledcap.core.ledcap.Panel;
 import com.jamalxcode.ledcap.core.ledcap.Picture;
 import com.jamalxcode.ledcap.core.ledcap.Show;
 
-import org.json.JSONArray;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.List;
-import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.Set;
 
 /**
  * The app's one screen, laid out the Material 3 way: a top app bar (connect,
  * overflow menu), bottom navigation between Message, Party, Picture and
  * Settings, and a floating action button for the page's main action.
  */
-public class MainActivity extends AppCompatActivity implements BleCap.Listener {
-    private static final int REQ_PERMS = 1, REQ_PICTURE = 2;
+public class MainActivity extends AppCompatActivity implements Hub.Ui {
+    private static final int REQ_PERMS = 1, REQ_PICTURE = 2, REQ_NOTIFY = 3;
     private static final String[] EFFECTS = {"Scroll left", "Scroll right", "Scroll up", "Scroll down", "Static", "Snowflake", "Picture", "Laser"};
-    private static final String[] EFFECT_KEYS = {"left", "right", "up", "down", "static", "snow", "picture", "laser"};
+    private static final List<String> EFFECT_KEYS = List.of("left", "right", "up", "down", "static", "snow", "picture", "laser");
     private static final String[] FITS = {"Fit whole picture", "Fill screen (crop)", "Fit height (for scrolling)"};
     private static final String[] PROTOCOLS = {"Automatic (from the cap's name)", "iLed (iLedHat…)", "CoolLEDX"};
-    private static final int[] SWATCHES = {0xFFFFFFFF, 0xFFFF3B30, 0xFF34C759, 0xFF0A84FF, 0xFFFFD60A, 0xFF64D2FF, 0xFFFF2D9B, 0};
-    private static final int PAGE_TEXT = 0, PAGE_PARTY = 1, PAGE_PICTURE = 2, PAGE_SETTINGS = 3;
-    private static final int[] NAV_IDS = {R.id.nav_text, R.id.nav_party, R.id.nav_picture, R.id.nav_settings};
+    private static final int PAGE_TEXT = 0, PAGE_PARTY = 1, PAGE_PICTURE = 2, PAGE_PLAYLIST = 3, PAGE_SETTINGS = 4;
+    private static final int[] NAV_IDS = {R.id.nav_text, R.id.nav_party, R.id.nav_picture, R.id.nav_playlist, R.id.nav_settings};
+    private static final int FAVOURITES = -1;
 
-    private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private Hub hub;
     private SharedPreferences prefs;
-    private BleCap ble;
     private Updater updater;
 
     private MaterialToolbar toolbar;
@@ -97,29 +84,25 @@ public class MainActivity extends AppCompatActivity implements BleCap.Listener {
     private BottomNavigationView nav;
     private View[] pages;
     private int page;
-    private boolean connected, busy;
+    private boolean drawing, choose;
 
     private TextInputLayout textLayout;
-    private TextInputEditText text, heightEdit, widthEdit, partyName, partyAge;
-    private MaterialAutoCompleteTextView picEffectMenu;
-    private int colorIdx, effectIdx, fitIdx, picEffectIdx = 4, protoIdx;
+    private TextInputEditText text, heightEdit, widthEdit, partyName, partyAge, partySearch;
+    private MaterialAutoCompleteTextView effectMenu, picEffectMenu;
+    private String color = "white", effect = "left", picEffect = "static", effectsFor = "";
+    private final List<String> words = new ArrayList<>(); // colour per word
+    private int word = -1; // the word being coloured, -1 for all
+    private ColorChips colors;
+    private ChipGroup wordChips;
+    private int picGen, fitIdx, protoIdx, occasion;
     private MaterialSwitch thin;
-    private ImageView preview, picPreview, partyPreview;
+    private LedView preview, picPreview, partyPreview;
     private Slider bright, speed;
     private LinearLayout savedBox;
     private TextView savedEmpty, picInfo, partyInfo;
     private final List<View> needsCap = new ArrayList<>();
-    private final List<String> logLines = new ArrayList<>();
-
-    private Picture picture;
-    private Bitmap[] picFrames;
-    private int picGen;
-    private byte[] picBytes;
-    private int panelH = 16, panelW = 32;
-    private Bitmap[] partyFrames;
-    private Show partyShow;
-    private int partyGen, occasion;
-    private volatile boolean partyBusy;
+    private DrawPage draw;
+    private PlaylistPage playlist;
 
     // ------------------------------------------------------------------ layout
 
@@ -128,24 +111,24 @@ public class MainActivity extends AppCompatActivity implements BleCap.Listener {
         super.onCreate(b);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false); // edge to edge
         setContentView(R.layout.activity_main);
-        prefs = getSharedPreferences("ledcap", MODE_PRIVATE);
-        ble = new BleCap(this, this);
+        hub = Hub.get(this);
+        prefs = hub.prefs;
         updater = new Updater(this);
-        panelH = prefs.getInt("height", 16);
-        panelW = prefs.getInt("width", 32);
 
         toolbar = findViewById(R.id.toolbar);
         toolbar.setOnMenuItemClickListener(this::onMenu);
         progress = findViewById(R.id.progress);
         fab = findViewById(R.id.fab);
         nav = findViewById(R.id.nav);
-        pages = new View[]{findViewById(R.id.page_text), findViewById(R.id.page_party), findViewById(R.id.page_picture), findViewById(R.id.page_settings)};
+        pages = new View[]{findViewById(R.id.page_text), findViewById(R.id.page_party), findViewById(R.id.page_picture), findViewById(R.id.page_playlist), findViewById(R.id.page_settings)};
         applyInsets();
 
         buildTextPage();
         buildPartyPage();
         buildPicturePage();
         buildSettingsPage();
+        draw = new DrawPage(this, hub);
+        playlist = new PlaylistPage(this, hub);
 
         nav.setOnItemSelectedListener(item -> {
             int id = item.getItemId();
@@ -153,13 +136,13 @@ public class MainActivity extends AppCompatActivity implements BleCap.Listener {
             return true;
         });
         fab.setOnClickListener(v -> onFab());
-        int start = Math.min(Math.max(prefs.getInt("page", PAGE_TEXT), 0), 3);
+        int start = Math.min(Math.max(prefs.getInt("page", PAGE_TEXT), 0), NAV_IDS.length - 1);
         nav.setSelectedItemId(NAV_IDS[start]);
         showPage(start);
 
-        setConnected(false);
-        refreshPreview();
-        handleShare(getIntent());
+        hub.attach(this);
+        refresh();
+        if (b == null) handleShare(getIntent());
     }
 
     /** Edge to edge: the app bar takes the status bar, the bottom bar the navigation bar, the keyboard pushes the content up. */
@@ -190,26 +173,34 @@ public class MainActivity extends AppCompatActivity implements BleCap.Listener {
         if (page == PAGE_PARTY) {
             fab.setText("Surprise me");
             fab.setIconResource(R.drawable.ic_dice);
-        } else if (!connected) {
-            fab.setText("Connect");
+        } else if (page == PAGE_PLAYLIST) {
+            fab.setText(hub.stage.playing() ? "Stop" : "Play");
+            fab.setIconResource(hub.stage.playing() ? R.drawable.ic_stop : R.drawable.ic_play);
+        } else if (!hub.connected) {
+            fab.setText(hub.connecting ? "Connecting…" : "Connect");
             fab.setIconResource(R.drawable.ic_bluetooth);
         } else {
-            fab.setText(page == PAGE_PICTURE ? "Send picture" : "Send");
+            fab.setText(page != PAGE_PICTURE ? "Send" : drawing ? "Send drawing" : "Send picture");
             fab.setIconResource(R.drawable.ic_send);
         }
-        fab.setEnabled(!busy || page == PAGE_PARTY);
+        fab.setEnabled(page == PAGE_PARTY || page == PAGE_PLAYLIST || !(hub.busy || hub.connecting));
     }
 
     private void onFab() {
-        if (page == PAGE_PARTY) { surprise(); return; }
-        if (!connected) { connect(); return; }
-        if (page == PAGE_PICTURE) sendPicture(); else sendText();
+        if (page == PAGE_PARTY) surprise();
+        else if (page == PAGE_PLAYLIST) playlist.toggle();
+        else if (!hub.connected) connect(false);
+        else if (page != PAGE_PICTURE) sendText();
+        else if (drawing) sendDrawing();
+        else sendPicture();
     }
 
     private boolean onMenu(MenuItem item) {
         int id = item.getItemId();
         if (id == R.id.action_connect) {
-            if (connected) disconnect(); else connect();
+            if (hub.connected || hub.connecting) hub.disconnect(); else connect(false);
+        } else if (id == R.id.action_choose) {
+            connect(true);
         } else if (id == R.id.action_updates) {
             updater.check();
         } else if (id == R.id.action_log) {
@@ -230,30 +221,33 @@ public class MainActivity extends AppCompatActivity implements BleCap.Listener {
         text = findViewById(R.id.text);
         text.setText(prefs.getString("lastText", "HELLO"));
         text.setOnEditorActionListener((v, id, e) -> {
-            if (id == EditorInfo.IME_ACTION_SEND) { if (connected) sendText(); else connect(); return true; }
+            if (id == EditorInfo.IME_ACTION_SEND) { if (hub.connected) sendText(); else connect(false); return true; }
             return false;
         });
-        text.addTextChangedListener(watcher(this::refreshPreview));
+        text.addTextChangedListener(watcher(() -> { drawWords(); refreshPreview(); }));
 
-        ChipGroup colors = findViewById(R.id.colors);
-        colorIdx = prefs.getInt("color", 0);
-        for (int i = 0; i < TextRenderer.COLOR_NAMES.length; i++) {
-            Chip c = new Chip(this);
-            c.setText(capitalize(TextRenderer.COLOR_NAMES[i]));
-            c.setCheckable(true);
-            c.setCheckedIconVisible(true);
-            c.setChipIcon(swatch(i));
-            c.setChipIconVisible(true);
-            c.setId(View.generateViewId());
-            int k = i;
-            c.setOnCheckedChangeListener((v, on) -> { if (on) { colorIdx = k; refreshPreview(); } });
-            colors.addView(c);
-            if (i == colorIdx) c.setChecked(true);
-        }
+        // before 1.8 the colour was stored as a number
+        int old = Math.min(Math.max(prefs.getInt("color", 0), 0), TextRenderer.COLOR_NAMES.length - 1);
+        color = prefs.getString("colorName", TextRenderer.COLOR_NAMES[old]);
+        words.addAll(hub.strings("wordColors"));
+        colors = new ColorChips(this, findViewById(R.id.colors), true, c -> {
+            if (word < 0) {
+                color = c;
+                words.clear();
+            } else {
+                while (words.size() <= word) words.add("");
+                words.set(word, c);
+            }
+            refreshPreview();
+        });
+        colors.select(color);
+        wordChips = findViewById(R.id.words);
+        drawWords();
 
-        effectIdx = prefs.getInt("effect", 0);
-        dropdown(findViewById(R.id.effect), EFFECTS, effectIdx, i -> effectIdx = i);
+        effectMenu = findViewById(R.id.effect);
+        effect = prefs.getString("effectKey", EFFECT_KEYS.get(Math.min(Math.max(prefs.getInt("effect", 0), 0), EFFECTS.length - 1)));
         thin = findViewById(R.id.thin);
+        thin.setChecked(prefs.getBoolean("thin", false));
         thin.setOnCheckedChangeListener((v, c) -> refreshPreview());
 
         savedBox = findViewById(R.id.saved);
@@ -262,50 +256,131 @@ public class MainActivity extends AppCompatActivity implements BleCap.Listener {
         drawSaved();
     }
 
+    /** One chip per word, so each can have its own colour; hidden for a single word. */
+    private void drawWords() {
+        String[] all = String.valueOf(text.getText()).trim().split("\\s+");
+        findViewById(R.id.words_scroll).setVisibility(all.length < 2 ? View.GONE : View.VISIBLE);
+        if (word >= all.length || all.length < 2) {
+            word = -1;
+            colors.select(color);
+        }
+        wordChips.removeAllViews();
+        for (int i = -1; i < all.length; i++) {
+            Chip c = new Chip(this);
+            c.setText(i < 0 ? "All words" : all[i]);
+            c.setCheckable(true);
+            c.setId(View.generateViewId());
+            int k = i;
+            c.setOnClickListener(v -> {
+                word = k;
+                c.setChecked(true);
+                colors.select(k >= 0 && k < words.size() && !words.get(k).isEmpty() ? words.get(k) : color);
+            });
+            wordChips.addView(c);
+            if (i == word) c.setChecked(true);
+        }
+    }
+
     private void buildPartyPage() {
         partyPreview = findViewById(R.id.party_preview);
         partyInfo = findViewById(R.id.party_info);
         partyName = findViewById(R.id.party_name);
         partyAge = findViewById(R.id.party_age);
+        partySearch = findViewById(R.id.party_search);
         partyName.setText(prefs.getString("partyName", ""));
         partyAge.setText(prefs.getString("partyAge", ""));
-        occasion = Math.min(Math.max(prefs.getInt("partyOccasion", 0), 0), (int) Ledcap.partyOccasions() - 1);
+        TextWatcher who = watcher(() -> prefs.edit().putString("partyName", String.valueOf(partyName.getText()))
+                .putString("partyAge", String.valueOf(partyAge.getText())).apply());
+        partyName.addTextChangedListener(who);
+        partyAge.addTextChangedListener(who);
+        int n = (int) Ledcap.partyOccasions();
+        occasion = Math.min(Math.max(prefs.getInt("partyOccasion", 0), FAVOURITES), n - 1);
         MaterialButtonToggleGroup pick = findViewById(R.id.party_occasion);
-        for (int i = 0; i < Ledcap.partyOccasions(); i++) {
+        for (int i = 0; i <= n; i++) {
+            int o = i < n ? i : FAVOURITES;
             MaterialButton b = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
             b.setId(View.generateViewId());
-            b.setText(Ledcap.partyOccasionName(i));
-            b.setTag(i);
-            pick.addView(b, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-            if (i == occasion) pick.check(b.getId());
+            b.setText(o == FAVOURITES ? "★" : Ledcap.partyOccasionName(o));
+            if (o == FAVOURITES) b.setContentDescription("Favourites");
+            b.setTag(o);
+            pick.addView(b, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, o == FAVOURITES ? 0.45f : 1));
+            if (o == occasion) pick.check(b.getId());
         }
         pick.addOnButtonCheckedListener((g, id, on) -> {
             if (!on) return;
             occasion = (int) g.findViewById(id).getTag();
             prefs.edit().putInt("partyOccasion", occasion).apply();
-            fillParty();
+            if (query().isEmpty()) fillParty(); else partySearch.setText("");
         });
+        partySearch.addTextChangedListener(watcher(this::fillParty));
         fillParty();
+        if (hub.partyShow != null) partyPreview.play(hub.partyShow);
+        else partyPreview.show(new byte[hub.panelW * hub.panelH * 4], hub.panelW, hub.panelH);
     }
 
-    /** The buttons for the chosen occasion. */
+    private String query() { return String.valueOf(partySearch.getText()).trim(); }
+
+    /** The shows to list: search results, favourites, or the chosen occasion. */
+    private List<Integer> shows() {
+        List<Integer> l = new ArrayList<>();
+        if (!query().isEmpty()) {
+            for (String s : Ledcap.partyFind(query()).split(",")) if (!s.isEmpty()) l.add(Integer.parseInt(s));
+        } else if (occasion == FAVOURITES) {
+            for (String id : hub.favourites()) if (Ledcap.partyIndex(id) >= 0) l.add((int) Ledcap.partyIndex(id));
+        } else {
+            for (int i = 0; i < Ledcap.partyCount(); i++) if (Ledcap.partyOccasion(i) == occasion) l.add(i);
+        }
+        return l;
+    }
+
     private void fillParty() {
         GridLayout anims = findViewById(R.id.party_anims), banners = findViewById(R.id.party_banners);
         anims.removeAllViews();
         banners.removeAllViews();
-        LayoutInflater inf = getLayoutInflater();
-        for (int i = 0; i < Ledcap.partyCount(); i++) {
-            if (Ledcap.partyOccasion(i) != occasion) continue;
+        List<Integer> shows = shows();
+        Set<String> fav = hub.favourites();
+        for (int i : shows) {
             GridLayout g = Ledcap.partyIsBanner(i) ? banners : anims;
-            MaterialButton pb = (MaterialButton) inf.inflate(R.layout.party_button, g, false);
-            pb.setText(Ledcap.partyIcon(i) + "  " + Ledcap.partyTitle(i));
-            int k = i;
-            pb.setOnClickListener(v -> showParty(k));
+            View tile = getLayoutInflater().inflate(R.layout.party_tile, g, false);
+            tile.<TextView>findViewById(R.id.tile_title).setText(Ledcap.partyIcon(i) + " " + Ledcap.partyTitle(i));
+            ImageView pic = tile.findViewById(R.id.tile_thumb);
+            hub.thumb(i, (k, bm) -> pic.setImageBitmap(bm));
+            MaterialButton star = tile.findViewById(R.id.tile_star);
+            String id = Ledcap.partyID(i), title = Ledcap.partyTitle(i);
+            setStar(star, title, fav.contains(id));
+            star.setOnClickListener(v -> {
+                Set<String> f = hub.favourites();
+                boolean on = !f.remove(id);
+                if (on) f.add(id);
+                hub.saveStrings("favourites", f);
+                if (occasion == FAVOURITES && query().isEmpty()) fillParty(); else setStar(star, title, on);
+            });
+            tile.setOnClickListener(v -> showParty(i));
             GridLayout.LayoutParams lp = new GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f));
             lp.width = 0;
-            lp.setMargins(dp(4), dp(2), dp(4), dp(2));
-            g.addView(pb, lp);
+            lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+            g.addView(tile, lp);
         }
+        for (GridLayout g : new GridLayout[]{anims, banners}) {
+            if (g.getChildCount() % 2 == 1) { // keep a lone tile half width
+                GridLayout.LayoutParams lp = new GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f));
+                lp.width = 0;
+                lp.setMargins(dp(4), 0, dp(4), 0);
+                g.addView(new View(this), lp);
+            }
+        }
+        int a = anims.getChildCount() > 0 ? View.VISIBLE : View.GONE, b = banners.getChildCount() > 0 ? View.VISIBLE : View.GONE;
+        findViewById(R.id.party_anims_title).setVisibility(a);
+        findViewById(R.id.party_banners_title).setVisibility(b);
+        findViewById(R.id.party_banners_note).setVisibility(b);
+        TextView empty = findViewById(R.id.party_empty);
+        empty.setVisibility(shows.isEmpty() ? View.VISIBLE : View.GONE);
+        empty.setText(query().isEmpty() ? "No favourites yet. Tap the star on a show to keep it here." : "No show matches “" + query() + "”.");
+    }
+
+    private static void setStar(MaterialButton b, String title, boolean on) {
+        b.setIconResource(on ? R.drawable.ic_star : R.drawable.ic_star_border);
+        b.setContentDescription((on ? "Remove from favourites: " : "Add to favourites: ") + title);
     }
 
     private void buildPicturePage() {
@@ -315,30 +390,66 @@ public class MainActivity extends AppCompatActivity implements BleCap.Listener {
         fitIdx = prefs.getInt("fit", 0);
         dropdown(findViewById(R.id.fit), FITS, fitIdx, i -> { fitIdx = i; renderPicture(); });
         picEffectMenu = findViewById(R.id.pic_effect);
-        dropdown(picEffectMenu, EFFECTS, picEffectIdx, i -> picEffectIdx = i);
+
+        MaterialButtonToggleGroup mode = findViewById(R.id.pic_mode);
+        mode.addOnButtonCheckedListener((g, id, on) -> { if (on) setDrawing(id == R.id.mode_draw); });
+        drawing = prefs.getBoolean("drawing", false);
+        mode.check(drawing ? R.id.mode_draw : R.id.mode_photo);
+        setDrawing(drawing);
+        if (hub.picBytes != null) renderPicture();
+        else picPreview.show(new byte[hub.panelW * hub.panelH * 4], hub.panelW, hub.panelH);
     }
+
+    private void setDrawing(boolean on) {
+        drawing = on;
+        prefs.edit().putBoolean("drawing", on).apply();
+        findViewById(R.id.draw_box).setVisibility(on ? View.VISIBLE : View.GONE);
+        findViewById(R.id.photo_box).setVisibility(on ? View.GONE : View.VISIBLE);
+        updateFab();
+    }
+
+    /** Offers only the effects this kind of cap can do. */
+    private void updateEffects() {
+        String keys = Ledcap.effects(hub.dialect());
+        if (keys.equals(effectsFor)) return;
+        effectsFor = keys;
+        List<String> can = List.of(keys.split(","));
+        if (!can.contains(effect)) effect = can.get(0);
+        if (!can.contains(picEffect)) picEffect = "static";
+        String[] names = can.stream().map(k -> EFFECTS[EFFECT_KEYS.indexOf(k)]).toArray(String[]::new);
+        dropdown(effectMenu, names, can.indexOf(effect), i -> { effect = can.get(i); refreshPreview(); });
+        dropdown(picEffectMenu, names, can.indexOf(picEffect), i -> picEffect = can.get(i));
+        refreshPreview();
+    }
+
+    private void setEffect(MaterialAutoCompleteTextView menu, String key) { menu.setText(EFFECTS[EFFECT_KEYS.indexOf(key)], false); }
 
     private void buildSettingsPage() {
         bright = findViewById(R.id.bright);
         speed = findViewById(R.id.speed);
         bright.setValue(clamp(prefs.getInt("bright", 128), 1, 255));
         speed.setValue(clamp(prefs.getInt("speed", 128), 0, 255));
-        bright.addOnSliderTouchListener(onRelease(v -> { prefs.edit().putInt("bright", v).apply(); run(c -> c.brightness(v)); }));
-        speed.addOnSliderTouchListener(onRelease(v -> { prefs.edit().putInt("speed", v).apply(); run(c -> c.speed(v)); }));
+        bright.addOnSliderTouchListener(onRelease(v -> { prefs.edit().putInt("bright", v).apply(); hub.run(c -> c.brightness(v)); }));
+        speed.addOnSliderTouchListener(onRelease(v -> { prefs.edit().putInt("speed", v).apply(); hub.run(c -> c.speed(v)); }));
         View on = findViewById(R.id.screen_on), off = findViewById(R.id.screen_off);
-        on.setOnClickListener(v -> run(c -> c.power(true)));
-        off.setOnClickListener(v -> run(c -> c.power(false)));
+        on.setOnClickListener(v -> hub.run(c -> c.power(true)));
+        off.setOnClickListener(v -> hub.run(c -> c.power(false)));
         needsCap.add(bright); needsCap.add(speed); needsCap.add(on); needsCap.add(off);
 
         heightEdit = findViewById(R.id.panel_h);
         widthEdit = findViewById(R.id.panel_w);
-        heightEdit.setText(String.valueOf(panelH));
-        widthEdit.setText(String.valueOf(panelW));
-        TextWatcher sizeWatch = watcher(() -> { readPanel(); refreshPreview(); renderPicture(); });
+        heightEdit.setText(String.valueOf(hub.panelH));
+        widthEdit.setText(String.valueOf(hub.panelW));
+        TextWatcher sizeWatch = watcher(() -> { readPanel(); refreshPreview(); renderPicture(); if (draw != null) draw.update(); });
         heightEdit.addTextChangedListener(sizeWatch);
         widthEdit.addTextChangedListener(sizeWatch);
         protoIdx = prefs.getInt("proto", 0);
-        dropdown(findViewById(R.id.proto), PROTOCOLS, protoIdx, i -> { protoIdx = i; applyDialect(); });
+        dropdown(findViewById(R.id.proto), PROTOCOLS, protoIdx, i -> {
+            protoIdx = i;
+            prefs.edit().putInt("proto", i).apply();
+            hub.applyDialect();
+            updateEffects();
+        });
 
         this.<TextView>findViewById(R.id.version).setText("LED Cap " + Updater.currentVersion(this));
         findViewById(R.id.updates).setOnClickListener(v -> updater.check());
@@ -350,15 +461,29 @@ public class MainActivity extends AppCompatActivity implements BleCap.Listener {
         handleShare(i);
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        playlist.start();
+    }
+
+    @Override protected void onStop() {
+        playlist.stop();
+        hub.saveDraft();
+        prefs.edit().putString("lastText", String.valueOf(text.getText())).putString("colorName", color)
+                .putString("effectKey", effect).putBoolean("thin", thin.isChecked()).apply();
+        hub.saveStrings("wordColors", words);
+        super.onStop();
+    }
+
     @Override protected void onDestroy() {
-        ble.disconnect();
-        worker.shutdownNow();
+        hub.detach(this, isFinishing());
         super.onDestroy();
     }
 
     // ------------------------------------------------------------------ connection
 
-    private void connect() {
+    private void connect(boolean choose) {
+        this.choose = choose;
         String[] perms = {Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT};
         for (String p : perms) {
             if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) {
@@ -366,88 +491,71 @@ public class MainActivity extends AppCompatActivity implements BleCap.Listener {
                 return;
             }
         }
-        busy = true;
-        updateFab();
-        progress.setIndeterminate(true);
-        progress.setVisibility(View.VISIBLE);
-        toolbar.setSubtitle("Searching for the cap…");
-        ble.connect();
-    }
-
-    private void disconnect() {
-        ble.disconnect();
-        setConnected(false);
-        toolbar.setSubtitle("Disconnected");
+        hub.connect(choose);
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         super.onRequestPermissionsResult(code, perms, res);
-        if (code != REQ_PERMS) return;
+        if (code != REQ_PERMS || res.length == 0) return;
         for (int r : res) {
             if (r != PackageManager.PERMISSION_GRANTED) {
                 message("LED Cap needs the Nearby devices permission to talk to the cap.");
                 return;
             }
         }
-        connect();
+        connect(choose);
     }
 
-    @Override public void onStatus(String t) { main.post(() -> toolbar.setSubtitle(t)); }
-
-    @Override public void onConnected(String name, Panel panel) {
-        main.post(() -> {
-            String info = "";
-            if (panel != null) {
-                heightEdit.setText(String.valueOf(panel.getHeight()));
-                widthEdit.setText(String.valueOf(panel.getWidth()));
-                info = " · " + panel.getWidth() + "×" + panel.getHeight();
-            }
-            applyDialect();
-            Cap c = ble.cap();
-            String proto = c == null ? "" : c.dialect();
-            toolbar.setSubtitle("Connected to " + name + info);
-            onLog("connected to " + name + info + ", protocol " + proto);
-            setConnected(true);
-        });
+    /** For the "playing" notification. Everything works without it. */
+    void askNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                && !prefs.getBoolean("askedNotify", false)) {
+            prefs.edit().putBoolean("askedNotify", true).apply();
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFY);
+        }
     }
 
-    @Override public void onDisconnected(String why) {
-        main.post(() -> { toolbar.setSubtitle(why); setConnected(false); });
+    @Override public void choose(List<BleCap.Found> caps) {
+        String[] names = caps.stream().map(f -> f.name + "\n" + f.address()
+                + (f.address().equals(prefs.getString("cap", "")) ? " · last used" : "")).toArray(String[]::new);
+        boolean[] done = {false};
+        new MaterialAlertDialogBuilder(this).setTitle("Which cap is yours?")
+                .setItems(names, (d, i) -> { done[0] = true; hub.ble.choose(caps.get(i)); })
+                .setNegativeButton("Cancel", null)
+                .setOnDismissListener(d -> { if (!done[0]) hub.disconnect(); })
+                .show();
     }
 
-    @Override public void onLog(String line) {
-        String l = new SimpleDateFormat("HH:mm:ss.SSS ", Locale.US).format(new Date()) + line;
-        main.post(() -> {
-            logLines.add(l);
-            while (logLines.size() > 300) logLines.remove(0);
-        });
-    }
-
-    private void applyDialect() {
-        prefs.edit().putInt("proto", protoIdx).apply();
-        Cap c = ble.cap();
-        if (c != null) c.setDialect(protoIdx == 1 ? "iled" : protoIdx == 2 ? "coolledx" : "auto");
-    }
-
-    private void setConnected(boolean on) {
-        connected = on;
-        busy = false;
-        progress.setVisibility(View.INVISIBLE);
-        for (View v : needsCap) v.setEnabled(on);
+    /** Shows the hub's state. */
+    @Override public void refresh() {
+        toolbar.setSubtitle(hub.status);
+        for (View v : needsCap) v.setEnabled(hub.connected);
+        boolean link = hub.connected || hub.connecting;
         MenuItem m = toolbar.getMenu().findItem(R.id.action_connect);
-        m.setTitle(on ? "Disconnect" : "Connect");
-        m.setIcon(on ? R.drawable.ic_close : R.drawable.ic_bluetooth);
+        m.setTitle(hub.connected ? "Disconnect" : hub.connecting ? "Stop connecting" : "Connect");
+        m.setIcon(link ? R.drawable.ic_close : R.drawable.ic_bluetooth);
+        if (hub.busy && hub.percent >= 0) {
+            if (progress.isIndeterminate()) { progress.setVisibility(View.INVISIBLE); progress.setIndeterminate(false); }
+            progress.setProgressCompat(hub.percent, false);
+            progress.setVisibility(View.VISIBLE);
+        } else if (hub.connecting) {
+            if (!progress.isIndeterminate()) { progress.setVisibility(View.INVISIBLE); progress.setIndeterminate(true); }
+            progress.setVisibility(View.VISIBLE);
+        } else {
+            progress.setVisibility(View.INVISIBLE);
+        }
+        if (hub.connected && !heightEdit.hasFocus() && !widthEdit.hasFocus()
+                && !(hub.panelH + "x" + hub.panelW).equals(heightEdit.getText() + "x" + widthEdit.getText())) {
+            int h = hub.panelH, w = hub.panelW;
+            heightEdit.setText(String.valueOf(h));
+            hub.setPanel(h, w);
+            widthEdit.setText(String.valueOf(w));
+            fillParty();
+        }
+        if (hub.partyInfo != null) partyInfo.setText(hub.partyInfo);
+        updateEffects();
         updateFab();
-    }
-
-    private interface CapCall { void call(Cap c) throws Exception; }
-
-    private void run(CapCall fn) {
-        Cap c = ble.cap();
-        if (c == null) return;
-        worker.execute(() -> {
-            try { fn.call(c); } catch (Exception e) { onLog("error: " + e.getMessage()); }
-        });
+        playlist.refresh();
     }
 
     // ------------------------------------------------------------------ message
@@ -457,20 +565,25 @@ public class MainActivity extends AppCompatActivity implements BleCap.Listener {
             int h = Integer.parseInt(String.valueOf(heightEdit.getText()).trim());
             int w = Integer.parseInt(String.valueOf(widthEdit.getText()).trim());
             if (h >= 8 && h % 8 == 0 && h <= 64 && w >= 8 && w <= 1024) {
-                panelH = h; panelW = w;
-                prefs.edit().putInt("height", h).putInt("width", w).apply();
+                hub.setPanel(h, w);
             }
         } catch (NumberFormatException ignored) { }
     }
 
-    private Image renderText() throws Exception {
-        return TextRenderer.render(String.valueOf(text.getText()), colorIdx, !thin.isChecked(), panelH, panelW);
+    private Message current() {
+        Message m = new Message();
+        m.text = String.valueOf(text.getText());
+        m.color = color;
+        m.words.addAll(words);
+        m.effect = effect;
+        m.thin = thin.isChecked();
+        return m;
     }
 
     private void refreshPreview() {
-        if (preview == null || thin == null) return;
+        if (thin == null) return;
         try {
-            setLeds(preview, renderText().previewPNG());
+            preview.play(current().render(hub.panelH, hub.panelW).show(effect, hub.panelW));
             textLayout.setError(null);
         } catch (Exception e) {
             textLayout.setError(e.getMessage());
@@ -478,85 +591,65 @@ public class MainActivity extends AppCompatActivity implements BleCap.Listener {
     }
 
     private void sendText() {
-        Cap c = ble.cap();
-        String t = String.valueOf(text.getText());
-        if (c == null || t.trim().isEmpty() || busy) return;
+        Message m = current();
+        if (m.text.trim().isEmpty()) return;
         final Image img;
-        try { img = renderText(); } catch (Exception e) { message(e.getMessage()); return; }
-        prefs.edit().putString("lastText", t).putInt("color", colorIdx).putInt("effect", effectIdx).apply();
-        int len = t.codePointCount(0, t.length());
-        String mode = EFFECT_KEYS[effectIdx];
-        int sp = (int) speed.getValue(), w = panelW;
-        upload("Sent to the cap", p -> c.sendText(img, len, mode, w, sp, p));
+        try { img = m.render(hub.panelH, hub.panelW); } catch (Exception e) { message(e.getMessage()); return; }
+        int len = m.text.codePointCount(0, m.text.length()), sp = hub.speed(), w = hub.panelW;
+        hub.send((c, p) -> c.sendText(img, len, m.effect, w, sp, p), told("Sent to the cap"));
     }
 
-    private interface Upload { void go(com.jamalxcode.ledcap.core.ledcap.Progress p) throws Exception; }
-
-    private void upload(String done, Upload u) {
-        busy = true;
-        updateFab();
-        progress.setIndeterminate(false);
-        progress.setProgressCompat(0, false);
-        progress.setVisibility(View.VISIBLE);
-        worker.execute(() -> {
-            String result;
-            try {
-                u.go((i, n) -> main.post(() -> progress.setProgressCompat((int) (100 * i / Math.max(n, 1)), true)));
-                result = done;
-            } catch (Exception e) {
-                onLog("send failed: " + e.getMessage());
-                result = "Failed: " + e.getMessage();
-            }
-            String r = result;
-            main.post(() -> {
-                busy = false;
-                progress.setVisibility(View.INVISIBLE);
-                updateFab();
-                message(r);
-            });
-        });
-    }
+    private Hub.Done told(String done) { return err -> hub.message(err == null ? done : "Failed: " + err); }
 
     private void saveMessage() {
-        String t = String.valueOf(text.getText()).trim();
-        if (t.isEmpty()) return;
-        List<String> l = saved();
-        l.remove(t);
-        l.add(0, t);
+        Message m = current();
+        m.text = m.text.trim();
+        if (m.text.isEmpty()) return;
+        List<Message> l = hub.messages();
+        l.removeIf(o -> o.json().toString().equals(m.json().toString()));
+        l.add(0, m);
         while (l.size() > 50) l.remove(l.size() - 1);
-        prefs.edit().putString("saved", new JSONArray(l).toString()).apply();
+        hub.saveMessages(l);
         drawSaved();
-        message("Saved");
+        message("Saved with its colours and effect");
     }
 
-    private List<String> saved() {
-        List<String> l = new ArrayList<>();
-        try {
-            JSONArray a = new JSONArray(prefs.getString("saved", "[]"));
-            for (int i = 0; i < a.length(); i++) l.add(a.getString(i));
-        } catch (Exception ignored) { }
-        return l;
+    private void load(Message m) {
+        color = m.color;
+        words.clear();
+        words.addAll(m.words);
+        word = -1;
+        colors.select(color);
+        thin.setChecked(m.thin);
+        if (List.of(effectsFor.split(",")).contains(m.effect)) {
+            effect = m.effect;
+            setEffect(effectMenu, effect);
+        }
+        text.setText(m.text);
     }
 
     private void drawSaved() {
         savedBox.removeAllViews();
-        List<String> all = saved();
+        List<Message> all = hub.messages();
         ((View) savedBox.getParent()).setVisibility(all.isEmpty() ? View.GONE : View.VISIBLE);
         savedEmpty.setVisibility(all.isEmpty() ? View.VISIBLE : View.GONE);
-        LayoutInflater inf = getLayoutInflater();
-        for (String s : all) {
-            View row = inf.inflate(R.layout.saved_item, savedBox, false);
-            ((TextView) row.findViewById(R.id.saved_text)).setText(s);
-            row.setOnClickListener(v -> text.setText(s));
+        for (int i = 0; i < all.size(); i++) {
+            int k = i;
+            Message m = all.get(i);
+            View row = getLayoutInflater().inflate(R.layout.saved_item, savedBox, false);
+            int e = Math.max(EFFECT_KEYS.indexOf(m.effect), 0);
+            row.<TextView>findViewById(R.id.saved_text).setText(m.text);
+            row.<TextView>findViewById(R.id.saved_style).setText((m.words.isEmpty() ? m.color : "Several colours") + " · " + EFFECTS[e]);
+            row.setOnClickListener(v -> load(m));
             row.findViewById(R.id.saved_delete).setOnClickListener(v -> {
-                List<String> l = saved();
-                l.remove(s);
-                prefs.edit().putString("saved", new JSONArray(l).toString()).apply();
+                List<Message> l = hub.messages();
+                if (k < l.size()) l.remove(k);
+                hub.saveMessages(l);
                 drawSaved();
                 Snackbar.make(fab, "Deleted", Snackbar.LENGTH_LONG).setAnchorView(fab).setAction("Undo", u -> {
-                    List<String> back = saved();
-                    back.add(0, s);
-                    prefs.edit().putString("saved", new JSONArray(back).toString()).apply();
+                    List<Message> back = hub.messages();
+                    back.add(Math.min(k, back.size()), m);
+                    hub.saveMessages(back);
                     drawSaved();
                 }).show();
             });
@@ -567,70 +660,31 @@ public class MainActivity extends AppCompatActivity implements BleCap.Listener {
     // ------------------------------------------------------------------ party shows
 
     private void surprise() {
-        List<Integer> shows = new ArrayList<>();
-        for (int i = 0; i < Ledcap.partyCount(); i++) if (Ledcap.partyOccasion(i) == occasion) shows.add(i);
-        showParty(shows.get((int) (Math.random() * shows.size())));
+        List<Integer> l = shows();
+        if (l.isEmpty()) { message("There's nothing here to pick from."); return; }
+        showParty(l.get((int) (Math.random() * l.size())));
     }
 
     private void showParty(int i) {
-        String name = String.valueOf(partyName.getText()), age = String.valueOf(partyAge.getText());
-        prefs.edit().putString("partyName", name).putString("partyAge", age).apply();
         String title = Ledcap.partyTitle(i);
         final Show show;
         try {
-            show = Ledcap.buildParty(Ledcap.partyID(i), name, age, panelH, panelW);
+            show = hub.build("party:" + Ledcap.partyID(i));
         } catch (Exception e) {
             partyInfo.setText(e.getMessage());
             return;
         }
-        partyShow = show;
-        int n = (int) show.previewFrames();
-        partyFrames = new Bitmap[n];
-        for (int k = 0; k < n; k++) {
-            byte[] png = show.previewPNG(k);
-            partyFrames[k] = BitmapFactory.decodeByteArray(png, 0, png.length);
-        }
-        animateParty(++partyGen, 0);
-
-        Cap c = ble.cap();
-        if (c == null) {
-            partyInfo.setText(title + ": preview only. Connect the cap to show it.");
+        hub.partyShow = show;
+        partyPreview.play(show);
+        this.<androidx.core.widget.NestedScrollView>findViewById(R.id.page_party).smoothScrollTo(0, 0);
+        if (!hub.connected) {
+            partyInfo.setText(hub.partyInfo = title + ": preview only. Connect the cap to show it.");
             return;
         }
-        if (partyBusy) {
-            partyInfo.setText("Still sending the last one…");
-            return;
-        }
-        partyBusy = true;
-        partyInfo.setText("Sending " + title + "…");
-        progress.setIndeterminate(false);
-        progress.setProgressCompat(0, false);
-        progress.setVisibility(View.VISIBLE);
-        int sp = (int) speed.getValue();
-        worker.execute(() -> {
-            String result;
-            try {
-                c.sendShow(show, sp, (d, t) -> main.post(() -> progress.setProgressCompat((int) (100 * d / Math.max(t, 1)), true)));
-                result = title + " is on the cap ✓";
-            } catch (Exception e) {
-                onLog(title + " failed: " + e.getMessage());
-                result = title + " failed: " + e.getMessage();
-            }
-            partyBusy = false;
-            String r = result;
-            main.post(() -> {
-                partyInfo.setText(r);
-                progress.setVisibility(View.INVISIBLE);
-            });
-        });
-    }
-
-    private void animateParty(int gen, int i) {
-        if (gen != partyGen || partyFrames == null || partyFrames.length == 0) return;
-        showBitmap(partyPreview, partyFrames[i]);
-        if (partyFrames.length > 1) {
-            main.postDelayed(() -> animateParty(gen, (i + 1) % partyFrames.length), Math.max(partyShow.previewDelay(i), 20));
-        }
+        if (hub.busy) { message("Still sending the last one…"); return; }
+        hub.partyInfo = "Sending " + title + "…";
+        int sp = hub.speed();
+        hub.send((c, p) -> c.sendShow(show, sp, p), err -> hub.partyInfo = err == null ? title + " is on the cap ✓" : title + " failed: " + err);
     }
 
     // ------------------------------------------------------------------ picture
@@ -661,68 +715,80 @@ public class MainActivity extends AppCompatActivity implements BleCap.Listener {
     }
 
     private void loadPicture(Uri uri) {
-        try (InputStream in = getContentResolver().openInputStream(uri)) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[65536];
-            for (int n; in != null && (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
-            picBytes = out.toByteArray();
-            renderPicture();
-        } catch (Exception e) {
-            picInfo.setText("Couldn't open the picture: " + e.getMessage());
-        }
+        this.<MaterialButtonToggleGroup>findViewById(R.id.pic_mode).check(R.id.mode_photo);
+        picInfo.setText("Opening…");
+        hub.background.execute(() -> {
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[65536];
+                for (int n; in != null && (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+                byte[] all = out.toByteArray();
+                runOnUiThread(() -> { hub.picBytes = all; renderPicture(); });
+            } catch (Exception e) {
+                runOnUiThread(() -> picInfo.setText("Couldn't open the picture: " + e.getMessage()));
+            }
+        });
     }
 
+    /** Scales the picture to the panel in the background; only the latest request counts. */
     private void renderPicture() {
-        if (picBytes == null || picInfo == null) return;
+        if (hub.picBytes == null || picInfo == null || picPreview == null) return;
         prefs.edit().putInt("fit", fitIdx).apply();
-        try {
+        byte[] bytes = hub.picBytes;
+        int gen = ++picGen, h = hub.panelH, w = hub.panelW, fit = fitIdx;
+        hub.background.execute(() -> {
+            Picture p = null;
+            String err = null;
             try {
-                picture = Ledcap.loadPicture(picBytes, panelH, panelW, fitIdx);
-            } catch (Exception notPngJpegGif) {
-                // HEIC, WebP…: let Android decode it, then pass it on as PNG
-                Bitmap bm = BitmapFactory.decodeByteArray(picBytes, 0, picBytes.length);
-                if (bm == null) throw notPngJpegGif;
-                ByteArrayOutputStream png = new ByteArrayOutputStream();
-                bm.compress(Bitmap.CompressFormat.PNG, 100, png);
-                picture = Ledcap.loadPicture(png.toByteArray(), panelH, panelW, fitIdx);
+                try {
+                    p = Ledcap.loadPicture(bytes, h, w, fit);
+                } catch (Exception notPngJpegGif) {
+                    // HEIC, WebP…: let Android decode it, then pass it on as PNG
+                    Bitmap bm = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                    if (bm == null) throw notPngJpegGif;
+                    ByteArrayOutputStream png = new ByteArrayOutputStream();
+                    bm.compress(Bitmap.CompressFormat.PNG, 100, png);
+                    p = Ledcap.loadPicture(png.toByteArray(), h, w, fit);
+                }
+            } catch (Exception | OutOfMemoryError e) {
+                err = "Couldn't use the picture: " + e.getMessage();
             }
-        } catch (Exception e) {
-            picInfo.setText("Couldn't use the picture: " + e.getMessage());
-            return;
-        }
-        int n = (int) picture.frames();
-        picFrames = new Bitmap[n];
-        for (int i = 0; i < n; i++) {
-            byte[] png = picture.previewPNG(i);
-            picFrames[i] = BitmapFactory.decodeByteArray(png, 0, png.length);
-        }
-        String info = picture.width() + "×" + panelH;
+            Picture r = p;
+            String m = err;
+            runOnUiThread(() -> {
+                if (gen != picGen) return;
+                if (m != null) { picInfo.setText(m); return; }
+                hub.picture = r;
+                showPicture();
+            });
+        });
+    }
+
+    private void showPicture() {
+        Picture p = hub.picture;
+        long n = p.frames();
+        String info = p.width() + "×" + hub.panelH;
         if (n > 1) info += ", " + n + " frames (animation)";
-        else if (picture.width() > panelW) {
+        else if (p.width() > hub.panelW) {
             info += ", wider than the screen: pick a scroll effect";
-            if (picEffectIdx == 4) { picEffectIdx = 0; picEffectMenu.setText(EFFECTS[0], false); }
+            if (picEffect.equals("static")) { picEffect = "left"; if (!effectsFor.isEmpty()) setEffect(picEffectMenu, picEffect); }
         }
         picInfo.setText(info);
-        int gen = ++picGen;
-        animate(gen, 0);
-    }
-
-    private void animate(int gen, int i) {
-        if (gen != picGen || picFrames == null) return;
-        showBitmap(picPreview, picFrames[i]);
-        if (picFrames.length > 1) {
-            main.postDelayed(() -> animate(gen, (i + 1) % picFrames.length), Math.max(picture.delay(i), 20));
-        }
+        picPreview.play(p, hub.panelH);
     }
 
     private void sendPicture() {
-        Cap c = ble.cap();
-        if (c == null || busy) return;
-        if (picture == null) { message("Choose a picture first."); return; }
-        Picture p = picture;
-        String mode = EFFECT_KEYS[picEffectIdx];
-        int sp = (int) speed.getValue();
-        upload("Picture sent", pr -> c.sendPicture(p, mode, sp, pr));
+        Picture p = hub.picture;
+        if (p == null) { message("Choose a picture first."); return; }
+        String mode = picEffect;
+        int sp = hub.speed();
+        hub.send((c, pr) -> c.sendPicture(p, mode, sp, pr), told("Picture sent"));
+    }
+
+    private void sendDrawing() {
+        Show s = draw.show();
+        int sp = hub.speed();
+        hub.send((c, pr) -> c.sendShow(s, sp, pr), told("Drawing sent"));
     }
 
     // ------------------------------------------------------------------ log
@@ -732,7 +798,7 @@ public class MainActivity extends AppCompatActivity implements BleCap.Listener {
         t.setTypeface(Typeface.MONOSPACE);
         t.setTextSize(11);
         t.setTextIsSelectable(true);
-        t.setText(logLines.isEmpty() ? "Nothing yet. Connect the cap to see what's sent and received." : String.join("\n", logLines));
+        t.setText(hub.log.isEmpty() ? "Nothing yet. Connect the cap to see what's sent and received." : String.join("\n", hub.log));
         t.setPadding(dp(24), dp(8), dp(24), 0);
         ScrollView s = new ScrollView(this);
         s.addView(t);
@@ -741,7 +807,7 @@ public class MainActivity extends AppCompatActivity implements BleCap.Listener {
                 .setView(s)
                 .setPositiveButton("Close", null)
                 .setNeutralButton("Copy", (d, w) -> {
-                    getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("LED Cap log", String.join("\n", logLines)));
+                    getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("LED Cap log", String.join("\n", hub.log)));
                     message("Log copied");
                 })
                 .show();
@@ -749,16 +815,16 @@ public class MainActivity extends AppCompatActivity implements BleCap.Listener {
 
     // ------------------------------------------------------------------ small helpers
 
-    private void message(String m) {
+    @Override public void message(String m) {
         Snackbar s = Snackbar.make(fab, m, Snackbar.LENGTH_LONG);
         if (fab.isShown()) s.setAnchorView(fab);
         s.show();
     }
 
-    private interface IntFn { void apply(int v); }
+    interface IntFn { void apply(int v); }
 
     /** An exposed dropdown menu (Material's replacement for a spinner). */
-    private void dropdown(MaterialAutoCompleteTextView v, String[] items, int sel, IntFn onPick) {
+    void dropdown(MaterialAutoCompleteTextView v, String[] items, int sel, IntFn onPick) {
         v.setSimpleItems(items);
         v.setText(items[Math.min(Math.max(sel, 0), items.length - 1)], false);
         v.setOnItemClickListener((p, view, pos, id) -> onPick.apply(pos));
@@ -779,35 +845,7 @@ public class MainActivity extends AppCompatActivity implements BleCap.Listener {
         };
     }
 
-    /** A round colour swatch for a colour chip; the last one is a rainbow. */
-    private Drawable swatch(int i) {
-        GradientDrawable d = SWATCHES[i] == 0
-                ? new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xFFFF3B30, 0xFFFFD60A, 0xFF34C759, 0xFF0A84FF, 0xFFAF52DE})
-                : new GradientDrawable();
-        d.setShape(GradientDrawable.OVAL);
-        if (SWATCHES[i] != 0) d.setColor(SWATCHES[i]);
-        d.setStroke(dp(1), 0x40808080);
-        d.setSize(dp(18), dp(18));
-        return d;
-    }
-
-    private static String capitalize(String s) { return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1); }
-
     private static float clamp(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
 
-    private int dp(int v) { return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()); }
-
-    private void setLeds(ImageView v, byte[] png) {
-        showBitmap(v, BitmapFactory.decodeByteArray(png, 0, png.length));
-    }
-
-    /** LED previews are 8 px per LED; show each LED about 9 dp so 32 LEDs fit a phone. */
-    private void showBitmap(ImageView v, Bitmap bm) {
-        if (bm == null) return;
-        int leds = bm.getWidth() / 8, rows = bm.getHeight() / 8;
-        v.setImageBitmap(bm);
-        v.setMinimumHeight(0);
-        v.setLayoutParams(new android.widget.FrameLayout.LayoutParams(leds * dp(9), rows * dp(9)));
-        v.setScaleType(ImageView.ScaleType.FIT_XY);
-    }
+    int dp(int v) { return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()); }
 }

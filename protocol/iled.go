@@ -277,6 +277,19 @@ func GridFrom444(f Frame444) *Grid {
 	return g
 }
 
+// GridFromText is GridFrom444 for text: each pixel is judged against its own
+// brightest channel, so a dark custom colour still lights up.
+func GridFromText(f Frame444) *Grid {
+	g := &Grid{W: f.W, H: f.H, Px: make([]Pixel, len(f.Px))}
+	for i, c := range f.Px {
+		m := max(c[0], c[1], c[2])
+		for k, v := range c {
+			g.Px[i][k] = v > 0 && int(v)*2 >= int(m)
+		}
+	}
+	return g
+}
+
 // BuildProgram wraps items: 8×00 | count | 00 | items.
 func BuildProgram(items ...[]byte) []byte {
 	p := make([]byte, 8, 64)

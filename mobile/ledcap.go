@@ -55,17 +55,17 @@ func (c *Cap) SetLogger(l Logger) {
 func (c *Cap) OnNotify(b []byte) { c.s.OnNotify(b) }
 
 // Dialect is "iled" or "coolledx".
-func (c *Cap) Dialect() string { return string(c.s.Dialect) }
+func (c *Cap) Dialect() string { return string(c.s.Dialect()) }
 
 // SetDialect sets "iled", "coolledx" or "auto" (from the name).
 func (c *Cap) SetDialect(d string) {
 	switch d {
 	case "iled":
-		c.s.Dialect = session.DialectILed
+		c.s.SetDialect(session.DialectILed)
 	case "coolledx":
-		c.s.Dialect = session.DialectCoolLEDX
+		c.s.SetDialect(session.DialectCoolLEDX)
 	default:
-		c.s.Dialect = session.DialectFor(c.name)
+		c.s.SetDialect(session.DialectFor(c.name))
 	}
 }
 

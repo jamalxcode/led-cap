@@ -80,3 +80,31 @@ func TestPictureFitAndGIF(t *testing.T) {
 		t.Fatalf("total delay %d", total)
 	}
 }
+
+func TestCustomAndWordColours(t *testing.T) {
+	orange, navy := [3]uint8{255, 128, 0}, [3]uint8{0, 0, 90}
+	for _, text := range []string{"HI YOU", "HI YOU 😀"} { // Go font, then the system's
+		f, _, err := Frame(text, Options{Height: 16, MinWidth: 32, Color: "#FF8000", Words: []string{"", "#00005A"}, Bold: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := map[[3]uint8]int{}
+		for _, c := range f.Px {
+			n[c]++
+		}
+		if n[orange] < 20 || n[navy] < 30 {
+			t.Errorf("%q: %d orange and %d navy LEDs", text, n[orange], n[navy])
+		}
+		g, _ := Text("HI", Options{Height: 16, Color: "#00005A", Bold: true})
+		lit := false
+		for _, p := range g.Px {
+			lit = lit || p[2]
+		}
+		if !lit {
+			t.Error("a dark colour should still show on 1-bit caps")
+		}
+	}
+	if _, _, err := Frame("A", Options{Height: 16, Color: "#12"}); err == nil {
+		t.Error("bad colour accepted")
+	}
+}

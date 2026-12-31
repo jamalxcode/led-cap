@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jamalxcode/led-cap/protocol"
 )
@@ -154,4 +155,87 @@ func TestAnimationHalvedWhenRefused(t *testing.T) {
 	if fc.starts != 3 || fc.program == nil { // 32 → 16 → 8 frames (8 KB fits)
 		t.Fatalf("starts %d, got program %v", fc.starts, fc.program != nil)
 	}
+}
+
+func TestTimedUploadFinishesAtStart(t *testing.T) {
+	fc := &fakeCap{}
+	s := New(fc, DialectILed, 180)
+	fc.s = s
+	frames := []protocol.Frame444{testFrame(32), testFrame(32)}
+	frames[1].Px[3] = protocol.RGB{255, 255, 255}
+	if s.UploadTime(frames, []int{100, 100}) <= 0 {
+		t.Fatal("no estimate")
+	}
+	start := time.Now().Add(600 * time.Millisecond)
+	s.rate = 1e6
+	if err := s.SendTimed(frames, []int{100, 100}, start, nil); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d.Abs() > 60*time.Millisecond || fc.program == nil {
+		t.Fatalf("finished %v from the start time", d)
+	}
+}
+
+func TestAbortStopsWaiting(t *testing.T) {
+	s := New(silent{}, DialectILed, 180)
+	time.AfterFunc(100*time.Millisecond, s.Abort)
+	began := time.Now()
+	err := s.SendPicture([]protocol.Frame444{testFrame(32)}, []int{0}, protocol.ModeStatic, 0, nil)
+	if err != ErrClosed || time.Since(began) > time.Second {
+		t.Fatalf("%v after %v", err, time.Since(began))
+	}
+}
+
+type silent struct{}
+
+func (silent) WriteChunk([]byte, bool) error { return nil }
+
+func TestStuckWriteIsAbandonedAndReported(t *testing.T) {
+	if testing.Short() {
+		t.Skip()
+	}
+	s := New(stuck{}, DialectILed, 180)
+	dead := make(chan error, 2)
+	s.OnDead = func(err error) { dead <- err }
+	began := time.Now()
+	err := s.SendPicture([]protocol.Frame444{testFrame(32)}, []int{0}, protocol.ModeStatic, 0, nil)
+	if err == nil || time.Since(began) > writeTimeout+time.Second {
+		t.Fatalf("%v after %v", err, time.Since(began))
+	}
+	select {
+	case <-dead:
+	case <-time.After(time.Second):
+		t.Fatal("not reported as dead")
+	}
+	began = time.Now()
+	if err := s.Power(true); err != ErrClosed || time.Since(began) > 100*time.Millisecond {
+		t.Fatalf("later commands should fail at once: %v", err)
+	}
+}
+
+type stuck struct{}
+
+func (stuck) WriteChunk([]byte, bool) error { select {} }
+
+func TestEndlessResendRequestsStop(t *testing.T) {
+	n := &nagging{}
+	s := New(n, DialectILed, 4096)
+	n.s = s
+	err := s.SendPicture([]protocol.Frame444{testFrame(32)}, []int{0}, protocol.ModeStatic, 0, nil)
+	if err == nil {
+		t.Fatal("should give up")
+	}
+}
+
+// nagging accepts the start packet and then asks for packet 0 for ever.
+type nagging struct{ s *Session }
+
+func (n *nagging) WriteChunk(b []byte, _ bool) error {
+	p, _ := protocol.Unframe(b)
+	r := []byte{p[0], 0}
+	if p[0] == protocol.ILedCmdProgramData {
+		r = []byte{p[0], 0, 0, 0, 1}
+	}
+	go n.s.OnNotify(protocol.Frame(r))
+	return nil
 }

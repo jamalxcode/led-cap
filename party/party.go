@@ -44,13 +44,62 @@ func (s Show) Preview(panelW int) ([]protocol.Frame444, []int) {
 		return s.Frames, s.Delays
 	}
 	f := s.Frames[0]
+	step := max(1, f.H/16)
 	var frames []protocol.Frame444
-	var delays []int
-	for x := -panelW; x < f.W; x += max(1, f.H/16) {
-		frames = append(frames, f.Crop(x, panelW))
-		delays = append(delays, 40)
+	add := func(fr protocol.Frame444) { frames = append(frames, fr) }
+	switch s.Mode {
+	case protocol.ModeRight:
+		for x := f.W; x > -panelW; x -= step {
+			add(f.Crop(x, panelW))
+		}
+	case protocol.ModeUp, protocol.ModeDown:
+		still := f.Crop((f.W-panelW)/2, panelW)
+		for y := -f.H; y < f.H; y += step {
+			dy := y
+			if s.Mode == protocol.ModeDown {
+				dy = -y
+			}
+			c := newCanvas(panelW, f.H)
+			for i, px := range still.Px {
+				c.set(i%panelW, i/panelW-dy, px)
+			}
+			add(c.frame())
+		}
+	case protocol.ModeLeft:
+		for x := -panelW; x < f.W; x += step {
+			add(f.Crop(x, panelW))
+		}
+	default: // the cap's own effect; show the middle of the picture
+		add(f.Crop((f.W-panelW)/2, panelW))
+	}
+	delays := make([]int, len(frames))
+	for i := range delays {
+		delays[i] = 40
 	}
 	return frames, delays
+}
+
+// Thumb is one picture that stands for the show in a list: its fullest moment.
+func (s Show) Thumb(panelW int) protocol.Frame444 {
+	if s.Scrolls() {
+		return s.Frames[0].Crop(0, panelW)
+	}
+	best, most := s.Frames[0], 0
+	for _, f := range s.Frames {
+		lit := map[protocol.RGB]bool{}
+		light := 0
+		for _, p := range f.Px {
+			if m := max(p[0], p[1], p[2]); m > 120 { // fading sparks don't count
+				lit[p] = true
+				light += int(m)
+			}
+		}
+		score := light/255 + 20*min(len(lit), 8) // colourful beats a plain flash
+		if light > 0 && score > most {
+			best, most = f, score
+		}
+	}
+	return best
 }
 
 // Preset is one button.
@@ -77,6 +126,23 @@ func For(o Occasion) []Preset {
 	var out []Preset
 	for _, p := range Presets {
 		if p.Occasion == o {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// Find lists the shows whose title contains every word of query, in any occasion.
+func Find(query string) []Preset {
+	var out []Preset
+	words := strings.Fields(strings.ToLower(query))
+	for _, p := range Presets {
+		t := strings.ToLower(p.Title + " " + p.ID + " " + Occasions[p.Occasion])
+		ok := true
+		for _, w := range words {
+			ok = ok && strings.Contains(t, w)
+		}
+		if ok {
 			out = append(out, p)
 		}
 	}

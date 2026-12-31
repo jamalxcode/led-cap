@@ -6,7 +6,7 @@ package main
 
 import (
 	"fmt"
-	"image/color"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,8 +21,11 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/jamalxcode/led-cap/ble"
+	"github.com/jamalxcode/led-cap/message"
 	"github.com/jamalxcode/led-cap/protocol"
 	"github.com/jamalxcode/led-cap/render"
+	"github.com/jamalxcode/led-cap/session"
+	"github.com/jamalxcode/led-cap/stage"
 )
 
 var colorNames = []string{"white", "red", "green", "blue", "yellow", "cyan", "magenta", "rainbow"}
@@ -50,11 +53,15 @@ type ui struct {
 	thin        *widget.Check
 	heightEntry *widget.Entry
 	widthEntry  *widget.Entry
-	preview     *canvas.Image
+	preview     *ledPlayer
+	colorBase   string   // the message colour: a name or #RRGGBB
+	words       []string // colour per word, "" = message colour
+	wordSel     *widget.Select
+	setting     bool // controls are being set by code
 	sendBtn     *widget.Button
 	progress    *widget.ProgressBar
 	msg         *widget.Label
-	saved       []string // "colour|text"
+	saved       []message.Message
 	savedList   *widget.List
 	needsCap    []fyne.Disableable
 	speed       *widget.Slider
@@ -62,8 +69,15 @@ type ui struct {
 	logView     *widget.Label
 	logScroll   *container.Scroll
 	logLines    []string
+	logShown    bool // drawing the log on every packet is slow, so only when it's open
 	picture     picture
 	party       partyCard
+	draw        drawPage
+	list        listPage
+	clock       clockPage
+	stage       *stage.Stage
+	keep        bool // stay connected: reconnect if the link drops
+	connGen     int  // changes on every connect or disconnect
 
 	dot         *canvas.Circle
 	note        *widget.Label
@@ -86,22 +100,27 @@ func main() {
 	u := &ui{a: a, w: a.NewWindow("LED Cap"), prefs: a.Preferences()}
 	u.build()
 	u.buildMenu()
+	ble.OnLost(u.onLost)
 	u.w.Resize(fyne.NewSize(float32(u.prefs.FloatWithFallback("winW", 820)), float32(u.prefs.FloatWithFallback("winH", 640))))
 	u.w.SetOnClosed(func() {
 		sz := u.w.Canvas().Size()
 		u.prefs.SetFloat("winW", float64(sz.Width))
 		u.prefs.SetFloat("winH", float64(sz.Height))
-		u.mu.Lock()
-		if u.cap != nil {
-			u.cap.Close()
+		u.saveDraft()
+		u.keep = false
+		if c := u.currentCap(); c != nil {
+			c.Close()
 		}
-		u.mu.Unlock()
 	})
 	u.w.SetMaster()
 	u.w.ShowAndRun()
 }
 
 func (u *ui) build() {
+	u.stage = stage.New(func(st stage.State) {
+		stayAwake(st.Playing || st.Armed)
+		fyne.Do(func() { u.stageChanged(st) })
+	})
 	// --- toolbar: connection state on the left, Connect on the right
 	u.status = widget.NewLabel("Not connected")
 	u.status.Truncation = fyne.TextTruncateEllipsis
@@ -127,14 +146,14 @@ func (u *ui) build() {
 	u.heightEntry.SetText(strconv.Itoa(u.prefs.IntWithFallback("height", 16)))
 	u.widthEntry = widget.NewEntry()
 	u.widthEntry.SetText(strconv.Itoa(u.prefs.IntWithFallback("width", 32)))
-	u.heightEntry.OnChanged = func(string) { u.refreshPreview() }
-	u.widthEntry.OnChanged = func(string) { u.refreshPreview() }
+	u.heightEntry.OnChanged = func(string) { u.panelChanged() }
+	u.widthEntry.OnChanged = func(string) { u.panelChanged() }
 	u.protoSel = widget.NewSelect([]string{"Automatic (from the cap's name)", "iLed (iLedHat, iLedClock…)", "CoolLEDX"}, func(string) {
 		if c := u.currentCap(); c != nil {
-			c.Dialect = u.dialect(c.Name)
-			u.updateModes(c.Dialect)
-			u.addLog("protocol: " + string(c.Dialect))
+			c.SetDialect(u.dialect(c.Name))
+			u.addLog("protocol: " + string(c.Dialect()))
 		}
+		u.updateModes()
 	})
 	u.protoSel.SetSelectedIndex(u.prefs.IntWithFallback("proto", 0))
 	u.logView = widget.NewLabel("")
@@ -148,11 +167,17 @@ func (u *ui) build() {
 	picPage := u.buildPictureCard()
 	savedPage := u.buildSavedPage()
 	display := u.buildDisplayPage()
+	drawP := u.buildDrawPage()
+	playP := u.buildPlaylistPage()
+	clockP := u.buildClockPage()
 
 	u.pages = []nav{
 		{"Message", theme.DocumentCreateIcon(), message},
 		{"Party", theme.MediaPlayIcon(), partyPage},
 		{"Picture", theme.FileImageIcon(), picPage},
+		{"Draw", theme.ColorChromaticIcon(), drawP},
+		{"Playlist", theme.MediaSkipNextIcon(), playP},
+		{"Countdown", theme.HistoryIcon(), clockP},
 		{"Saved Messages", theme.ListIcon(), savedPage},
 		{"Display", theme.ColorPaletteIcon(), display},
 	}
@@ -161,14 +186,15 @@ func (u *ui) build() {
 	u.sidebarList = list
 	split := container.New(sidebarLayout{width: 200}, side, widget.NewSeparator(), content)
 
-	u.needsCap = []fyne.Disableable{u.sendBtn, u.picture.sendBtn, u.bright, u.speed, u.onBtn, u.offBtn}
+	u.needsCap = []fyne.Disableable{u.sendBtn, u.picture.sendBtn, u.draw.sendBtn, u.bright, u.speed, u.onBtn, u.offBtn}
 	u.setConnected(false)
 
 	u.w.SetContent(container.NewBorder(
 		container.NewVBox(toolbar, widget.NewSeparator()),
 		container.NewVBox(widget.NewSeparator(), statusBar),
 		nil, nil, split))
-	list.Select(u.prefs.IntWithFallback("page", 0))
+	list.Select(min(max(u.prefs.IntWithFallback("page", 0), 0), len(u.pages)-1))
+	u.updateModes()
 	u.refreshPreview()
 }
 
@@ -176,16 +202,23 @@ func (u *ui) buildMessagePage() fyne.CanvasObject {
 	u.text = widget.NewEntry()
 	u.text.SetPlaceHolder("Type your message")
 	u.text.SetText(u.prefs.StringWithFallback("lastText", "HELLO"))
-	u.text.OnChanged = func(string) { u.refreshPreview() }
+	u.text.OnChanged = func(string) { u.fillWords(); u.refreshPreview() }
 	u.text.OnSubmitted = func(string) { u.send() }
 
-	u.colorSel = widget.NewSelect(colorNames, func(string) { u.refreshPreview() })
-	u.colorSel.SetSelected(u.prefs.StringWithFallback("color", "white"))
+	u.words = strings.Split(u.prefs.String("words"), ",")
+	u.colorSel = widget.NewSelect(append(append([]string{}, colorNames...), customColor), u.colorPicked)
+	u.setting = true
+	u.wordSel = widget.NewSelect([]string{allWords}, func(string) { u.showWordColor() })
+	u.colorBase = u.prefs.StringWithFallback("color", "white")
+	u.setting = false
 	u.modeSel = widget.NewSelect(modeNames, nil)
 	u.modeSel.SetSelected(u.prefs.StringWithFallback("mode", "Scroll left"))
+	u.modeSel.OnChanged = func(string) { u.refreshPreview() }
 	u.thin = widget.NewCheck("Thin letters", func(bool) { u.refreshPreview() })
-	u.preview = newLEDImage()
+	u.preview = newLEDPlayer()
 	u.note = caption("")
+	u.fillWords()
+	u.wordSel.SetSelectedIndex(0)
 
 	u.sendBtn = widget.NewButtonWithIcon("Send to Cap", theme.MailSendIcon(), u.send)
 	u.sendBtn.Importance = widget.HighImportance
@@ -196,19 +229,21 @@ func (u *ui) buildMessagePage() fyne.CanvasObject {
 			group(u.text),
 			section("Style"),
 			group(form(
-				widget.NewLabel("Colour:"), container.NewHBox(u.colorSel),
+				widget.NewLabel("Colour:"), container.NewHBox(u.colorSel, widget.NewLabel("for"), wide(170, u.wordSel)),
 				widget.NewLabel("Effect:"), container.NewHBox(u.modeSel),
 				widget.NewLabel("Font:"), u.thin,
 			)),
 			section("Preview"),
-			ledBox(u.preview),
+			ledBox(u.preview.img),
 			u.note,
 		),
 		saveBtn, u.sendBtn)
 }
 
 func (u *ui) buildSavedPage() fyne.CanvasObject {
-	u.saved = u.prefs.StringList("saved")
+	for _, s := range u.prefs.StringList("saved") {
+		u.saved = append(u.saved, message.Parse(s))
+	}
 	empty := caption("No saved messages yet. On the Message page, choose Save Message (⌘S).")
 	u.savedList = widget.NewList(
 		func() int { return len(u.saved) },
@@ -219,27 +254,24 @@ func (u *ui) buildSavedPage() fyne.CanvasObject {
 		},
 		func(i widget.ListItemID, o fyne.CanvasObject) {
 			c := o.(*fyne.Container)
-			col, txt := splitSaved(u.saved[i])
-			c.Objects[0].(*widget.Label).SetText(fmt.Sprintf("%s  ·  %s", txt, col))
+			c.Objects[0].(*widget.Label).SetText(describe(u.saved[i]))
 			c.Objects[1].(*widget.Button).OnTapped = func() {
 				u.saved = append(u.saved[:i:i], u.saved[i+1:]...)
-				u.prefs.SetStringList("saved", u.saved)
+				u.storeSaved()
 				u.savedList.UnselectAll()
 				u.savedList.Refresh()
 				u.syncSavedEmpty()
 			}
 		})
 	u.savedList.OnSelected = func(i widget.ListItemID) {
-		col, txt := splitSaved(u.saved[i])
-		u.colorSel.SetSelected(col)
-		u.text.SetText(txt)
+		u.useMessage(u.saved[i])
 		u.savedList.UnselectAll()
 		u.showPage(0)
 	}
 	u.savedEmpty = empty
 	u.savedBox = group(container.NewGridWrap(fyne.NewSize(480, 320), u.savedList))
 	u.syncSavedEmpty()
-	return pageView("Saved Messages", "Stored only on this Mac. Click one to put it in the Message page.",
+	return pageView("Saved Messages", "Stored only on this Mac. Click one to use it, with its colours and effect.",
 		container.NewVBox(empty, u.savedBox))
 }
 
@@ -271,7 +303,7 @@ func (u *ui) buildDisplayPage() fyne.CanvasObject {
 	return pageView("Display", "These apply to the connected cap.",
 		group(form(
 			widget.NewLabel("Brightness:"), container.NewBorder(nil, nil, widget.NewIcon(theme.VisibilityOffIcon()), widget.NewIcon(theme.VisibilityIcon()), u.bright),
-			widget.NewLabel("Scroll speed:"), container.NewBorder(nil, nil, caption("Slow"), caption("Fast"), u.speed),
+			widget.NewLabel("Scroll speed:"), container.NewBorder(nil, nil, tag("Slow"), tag("Fast"), u.speed),
 			widget.NewLabel("Screen:"), container.NewHBox(u.onBtn, u.offBtn),
 		)))
 }
@@ -287,13 +319,6 @@ func (u *ui) showPage(i int) {
 
 func sized(e *widget.Entry) fyne.CanvasObject {
 	return container.NewGridWrap(fyne.NewSize(70, e.MinSize().Height), e)
-}
-
-func splitSaved(s string) (col, txt string) {
-	if c, t, ok := strings.Cut(s, "|"); ok {
-		return c, t
-	}
-	return "white", s
 }
 
 func (u *ui) setConnected(on bool) {
@@ -340,7 +365,7 @@ func (u *ui) frame() (f protocol.Frame444, sys bool, err error) {
 	if t == "" {
 		t = " "
 	}
-	return render.Frame(t, render.Options{Height: h, MinWidth: w, Color: u.colorSel.Selected, Bold: !u.thin.Checked})
+	return render.Frame(t, render.Options{Height: h, MinWidth: w, Color: u.colorBase, Words: u.words, Bold: !u.thin.Checked})
 }
 
 // refreshPreview draws the message as round LEDs.
@@ -357,108 +382,13 @@ func (u *ui) refreshPreview() {
 	if sys {
 		u.note.SetText("Emoji and special characters are drawn with macOS fonts.")
 	}
-	u.preview.Image = ledImage(f.W, f.H, func(x, y int) (color.RGBA, bool) {
-		c := f.Px[y*f.W+x]
-		r, g, b := protocol.RGB444(c[0])*17, protocol.RGB444(c[1])*17, protocol.RGB444(c[2])*17
-		return color.RGBA{r, g, b, 255}, r|g|b != 0
-	})
-	u.preview.SetMinSize(fyne.NewSize(float32(f.W*8), float32(f.H*8)))
-	u.preview.Refresh()
-	u.renderPicture()
-}
-
-func b2u(b bool) uint8 {
-	if b {
-		return 255
-	}
-	return 0
+	_, w, _ := u.panel()
+	u.preview.play(messageShow(f, u.modeKey(), w).Preview(w))
 }
 
 func (u *ui) setDot(n fyne.ThemeColorName) {
 	u.dot.FillColor = theme.Color(n)
 	u.dot.Refresh()
-}
-
-func (u *ui) toggleConnection() {
-	if u.currentCap() != nil {
-		u.disconnect()
-	} else {
-		u.connect()
-	}
-}
-
-func (u *ui) connect() {
-	if u.currentCap() != nil {
-		return
-	}
-	u.connectBtn.Disable()
-	u.setDot(theme.ColorNameWarning)
-	u.status.SetText("Searching for the cap…")
-	go func() {
-		c, err := ble.Connect("", 10*time.Second)
-		fyne.Do(func() {
-			if err != nil {
-				u.status.SetText("Couldn't connect: " + err.Error())
-				u.setConnected(false)
-				return
-			}
-			c.Dialect = u.dialect(c.Name)
-			c.Log = u.addLog
-			u.mu.Lock()
-			u.cap = c
-			u.mu.Unlock()
-			u.updateModes(c.Dialect)
-			info := ""
-			if c.HasInfo && c.Panel.Height >= 8 && c.Panel.Height%8 == 0 {
-				u.heightEntry.SetText(strconv.Itoa(c.Panel.Height))
-				u.widthEntry.SetText(strconv.Itoa(c.Panel.Width))
-				u.prefs.SetInt("height", c.Panel.Height)
-				u.prefs.SetInt("width", c.Panel.Width)
-				info = fmt.Sprintf(" · %d×%d", c.Panel.Width, c.Panel.Height)
-			}
-			u.status.SetText("Connected to " + c.Name + info)
-			u.addLog(fmt.Sprintf("connected to %s%s, protocol %s", c.Name, info, c.Dialect))
-			u.setConnected(true)
-		})
-	}()
-}
-
-func (u *ui) disconnect() {
-	u.mu.Lock()
-	if u.cap != nil {
-		u.cap.Close()
-		u.cap = nil
-	}
-	u.mu.Unlock()
-	u.status.SetText("Disconnected")
-	u.setConnected(false)
-}
-
-func (u *ui) currentCap() *ble.Cap {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	return u.cap
-}
-
-func (u *ui) lostConnection(err error) {
-	fyne.Do(func() {
-		u.msg.SetText("Error: " + err.Error())
-		u.disconnect()
-		u.status.SetText("Connection lost. Connect again.")
-	})
-}
-
-// do runs a cap command in the background.
-func (u *ui) do(fn func(*ble.Cap) error) {
-	c := u.currentCap()
-	if c == nil {
-		return
-	}
-	go func() {
-		if err := fn(c); err != nil {
-			u.lostConnection(err)
-		}
-	}()
 }
 
 // dialect applies the Protocol setting.
@@ -474,21 +404,33 @@ func (u *ui) dialect(name string) ble.Dialect {
 	return ble.DialectFor(name)
 }
 
-// updateModes offers only the effects the dialect can do.
-func (u *ui) updateModes(d ble.Dialect) {
-	opts := modeNames
-	if d == ble.DialectILed {
-		opts = []string{"Scroll left", "Scroll right", "Static"}
+// updateModes offers only the effects that work on the cap: the connected one,
+// or the kind seen last.
+func (u *ui) updateModes() {
+	if u.modeSel == nil || u.picture.modeSel == nil {
+		return
 	}
-	cur := u.modeSel.Selected
-	u.modeSel.SetOptions(opts)
-	for _, o := range opts {
-		if o == cur {
-			u.modeSel.SetSelected(cur)
-			return
+	d := ble.Dialect(u.prefs.StringWithFallback("dialect", string(ble.DialectILed)))
+	if u.protoSel.SelectedIndex() > 0 {
+		d = u.dialect("")
+	}
+	if c := u.currentCap(); c != nil {
+		d = c.Dialect()
+		u.prefs.SetString("dialect", string(d))
+	}
+	allowed := session.Effects(d)
+	var opts []string
+	for _, n := range modeNames {
+		if slices.Contains(allowed, modeValues[n]) {
+			opts = append(opts, n)
 		}
 	}
-	u.modeSel.SetSelected(opts[0])
+	for _, sel := range []*widget.Select{u.modeSel, u.picture.modeSel} {
+		sel.SetOptions(opts)
+		if !slices.Contains(opts, sel.Selected) {
+			sel.SetSelected(opts[0])
+		}
+	}
 }
 
 // addLog appends to the Bluetooth log; safe from any goroutine.
@@ -499,9 +441,15 @@ func (u *ui) addLog(line string) {
 		if len(u.logLines) > 300 {
 			u.logLines = u.logLines[len(u.logLines)-300:]
 		}
-		u.logView.SetText(strings.Join(u.logLines, "\n"))
-		u.logScroll.ScrollToBottom()
+		if u.logShown {
+			u.showLogLines()
+		}
 	})
+}
+
+func (u *ui) showLogLines() {
+	u.logView.SetText(strings.Join(u.logLines, "\n"))
+	u.logScroll.ScrollToBottom()
 }
 
 func (u *ui) send() {
@@ -514,59 +462,69 @@ func (u *ui) send() {
 		u.msg.SetText(err.Error())
 		return
 	}
+	u.stage.Stop()
 	mode := modeValues[u.modeSel.Selected]
 	n := len([]rune(u.text.Text))
 	u.prefs.SetString("lastText", u.text.Text)
-	u.prefs.SetString("color", u.colorSel.Selected)
+	u.prefs.SetString("color", u.colorBase)
+	u.prefs.SetString("words", strings.Join(u.words, ","))
 	u.prefs.SetString("mode", u.modeSel.Selected)
 	h, w, _ := u.panel()
 	u.prefs.SetInt("height", h)
 	u.prefs.SetInt("width", w)
+	speed := byte(u.speed.Value)
+	u.upload("Message", u.sendBtn, func(prog func(i, n int)) error {
+		return c.SendFrame(f, n, mode, w, speed, prog)
+	})
+}
 
-	u.sendBtn.Disable()
+// upload runs one send in the background with the progress bar and a result line.
+func (u *ui) upload(what string, btn *widget.Button, send func(prog func(i, n int)) error) {
+	btn.Disable()
 	u.progress.SetValue(0)
 	u.progress.Show()
-	u.msg.SetText("Sending…")
+	u.msg.SetText("Sending " + strings.ToLower(what) + "…")
 	go func() {
-		prog := func(i, total int) {
-			fyne.Do(func() { u.progress.SetValue(float64(i) / float64(total)) })
-		}
-		err := c.SendFrame(f, n, mode, w, byte(u.speed.Value), prog)
-		if err != nil {
-			u.addLog("send failed: " + err.Error())
-			fyne.Do(func() {
-				u.msg.SetText("Failed: " + err.Error() + " (see View → Bluetooth Log)")
-				u.progress.Hide()
-				u.sendBtn.Enable()
-			})
-			return
-		}
+		err := send(func(i, n int) { fyne.Do(func() { u.progress.SetValue(float64(i) / float64(n)) }) })
 		fyne.Do(func() {
-			u.msg.SetText("Sent ✓")
 			u.progress.Hide()
-			u.sendBtn.Enable()
+			if u.currentCap() != nil {
+				btn.Enable()
+			}
+			if err != nil {
+				u.addLog(what + " failed: " + err.Error())
+				u.msg.SetText(what + " failed: " + err.Error() + " (see View → Bluetooth Log)")
+				u.checkAlive()
+				return
+			}
+			u.msg.SetText(what + " sent ✓")
 		})
 	}()
 }
 
+// currentMessage is what the Message page says now.
+func (u *ui) currentMessage() message.Message {
+	m := message.Message{Text: strings.TrimSpace(u.text.Text), Color: u.colorBase, Effect: u.modeKey(), Thin: u.thin.Checked}
+	if strings.Join(u.words, "") != "" {
+		m.Words = slices.Clone(u.words)
+	}
+	return m
+}
+
 func (u *ui) saveMessage() {
-	t := strings.TrimSpace(u.text.Text)
-	if t == "" {
+	m := u.currentMessage()
+	if m.Text == "" {
 		return
 	}
-	entry := u.colorSel.Selected + "|" + t
-	list := []string{entry}
+	list := []message.Message{m}
 	for _, s := range u.saved {
-		if s != entry {
+		if s.String() != m.String() {
 			list = append(list, s)
 		}
 	}
-	if len(list) > 50 {
-		list = list[:50]
-	}
-	u.saved = list
-	u.prefs.SetStringList("saved", list)
+	u.saved = list[:min(len(list), 50)]
+	u.storeSaved()
 	u.savedList.Refresh()
 	u.syncSavedEmpty()
-	u.msg.SetText("Saved “" + t + "”")
+	u.msg.SetText("Saved “" + m.Text + "”")
 }

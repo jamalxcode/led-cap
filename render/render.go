@@ -6,7 +6,9 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/gofont/gobold"
@@ -32,21 +34,33 @@ var rainbow = []protocol.Pixel{
 
 // Options control rendering.
 type Options struct {
-	Height   int    // panel height, multiple of 8
-	MinWidth int    // panel width; short text is centred in it
-	Color    string // a key of Colors, or "rainbow"
+	Height   int      // panel height, multiple of 8
+	MinWidth int      // panel width; short text is centred in it
+	Color    string   // a key of Colors, "rainbow" or "#RRGGBB"
+	Words    []string // optional colour per word; "" keeps Color
 	Bold     bool
 	Size     float64 // font pixel size; 0 = fit to height
 }
 
-// Text renders s into a grid.
+// Text renders s into an on/off grid (1 bit per colour channel).
 func Text(s string, o Options) (*protocol.Grid, error) {
-	if err := checkOptions(o); err != nil {
-		return nil, err
-	}
-	col, isRainbow, err := lookupColor(o.Color)
+	f, err := goText(s, o)
 	if err != nil {
 		return nil, err
+	}
+	return protocol.GridFromText(f), nil
+}
+
+// goText draws s with the built-in Go font.
+func goText(s string, o Options) (protocol.Frame444, error) {
+	var none protocol.Frame444
+	if err := checkOptions(o); err != nil {
+		return none, err
+	}
+	runes := []rune(s)
+	cols, err := runeColors(runes, o)
+	if err != nil {
+		return none, err
 	}
 
 	ttf := goregular.TTF
@@ -55,7 +69,7 @@ func Text(s string, o Options) (*protocol.Grid, error) {
 	}
 	f, err := opentype.Parse(ttf)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	size := o.Size
 	if size <= 0 {
@@ -63,12 +77,11 @@ func Text(s string, o Options) (*protocol.Grid, error) {
 	}
 	face, err := opentype.NewFace(f, &opentype.FaceOptions{Size: size, DPI: 72, Hinting: font.HintingFull})
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	defer face.Close()
 
 	// measure each rune so we can colour per character
-	runes := []rune(s)
 	starts := make([]int, len(runes))
 	var adv fixed.Int26_6
 	for i, r := range runes {
@@ -94,25 +107,19 @@ func Text(s string, o Options) (*protocol.Grid, error) {
 		Dot: fixed.P(offX, baseline)}
 	d.DrawString(s)
 
-	g := &protocol.Grid{W: w, H: o.Height, Px: make([]protocol.Pixel, w*o.Height)}
+	out := protocol.Frame444{W: w, H: o.Height, Px: make([]protocol.RGB, w*o.Height)}
+	k := 0
 	for x := 0; x < w; x++ {
-		c := col
-		if isRainbow {
-			idx := 0
-			for i, st := range starts {
-				if offX+st <= x {
-					idx = i
-				}
-			}
-			c = rainbow[idx%len(rainbow)]
+		for k+1 < len(starts) && offX+starts[k+1] <= x {
+			k++
 		}
 		for y := 0; y < o.Height; y++ {
-			if img.GrayAt(x, y).Y >= 128 {
-				g.Px[y*w+x] = c
+			if len(cols) > 0 && img.GrayAt(x, y).Y >= 128 {
+				out.Px[y*w+x] = cols[k]
 			}
 		}
 	}
-	return g, nil
+	return out, nil
 }
 
 func checkOptions(o Options) error {
@@ -122,16 +129,67 @@ func checkOptions(o Options) error {
 	return nil
 }
 
-func lookupColor(name string) (protocol.Pixel, bool, error) {
-	name = strings.ToLower(name)
+// ParseColor reads a colour name or "#RRGGBB". rainbow is true for "rainbow".
+func ParseColor(name string) (c protocol.RGB, isRainbow bool, err error) {
+	name = strings.ToLower(strings.TrimSpace(name))
 	if name == "rainbow" {
-		return protocol.Pixel{true, true, true}, true, nil
+		return protocol.RGB{255, 255, 255}, true, nil
 	}
-	col, ok := Colors[name]
+	if len(name) == 7 && name[0] == '#' {
+		v, err := strconv.ParseUint(name[1:], 16, 32)
+		if err == nil {
+			return protocol.RGB{uint8(v >> 16), uint8(v >> 8), uint8(v)}, false, nil
+		}
+	}
+	p, ok := Colors[name]
 	if !ok {
-		return col, false, fmt.Errorf("unknown colour %q (red green blue yellow cyan magenta white rainbow)", name)
+		return c, false, fmt.Errorf("unknown colour %q (use a name such as red, rainbow, or #RRGGBB)", name)
 	}
-	return col, false, nil
+	return full(p), false, nil
+}
+
+func full(p protocol.Pixel) (c protocol.RGB) {
+	for i, on := range p {
+		if on {
+			c[i] = 255
+		}
+	}
+	return c
+}
+
+// runeColors gives each character its colour: its word's own colour if it has
+// one, otherwise the message colour (one colour per character for rainbow).
+func runeColors(runes []rune, o Options) ([]protocol.RGB, error) {
+	base, isRainbow, err := ParseColor(o.Color)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]protocol.RGB, len(runes))
+	word, inWord, k := -1, false, 0
+	for i, r := range runes {
+		if unicode.IsSpace(r) {
+			inWord = false
+			out[i] = base
+			continue
+		}
+		if !inWord {
+			word, inWord = word+1, true
+		}
+		c, rb := base, isRainbow
+		if word < len(o.Words) && o.Words[word] != "" {
+			if c, rb, err = ParseColor(o.Words[word]); err != nil {
+				return nil, err
+			}
+		}
+		if rb {
+			c = full(rainbow[k%len(rainbow)])
+		}
+		if r != 0x200D && (r < 0xFE00 || r > 0xFE0F) { // joiners belong to the emoji before them
+			k++
+		}
+		out[i] = c
+	}
+	return out, nil
 }
 
 // NeedsSystemFont reports whether s has characters the built-in Go font can't draw
@@ -160,11 +218,8 @@ func Frame(s string, o Options) (protocol.Frame444, bool, error) {
 		f, err := SystemText(s, o)
 		return f, true, err
 	}
-	g, err := Text(s, o)
-	if err != nil {
-		return protocol.Frame444{}, false, err
-	}
-	return protocol.FromGrid(g, 0, g.W), false, nil
+	f, err := goText(s, o)
+	return f, false, err
 }
 
 // ASCII draws the grid for a terminal preview.

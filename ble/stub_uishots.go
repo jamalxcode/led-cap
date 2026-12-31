@@ -22,15 +22,25 @@ const (
 
 var DialectFor = session.DialectFor
 
-type Cap struct {
-	*session.Session
+type Found struct {
 	Name    string
+	RSSI    int16
 	Panel   protocol.PanelInfo
 	HasInfo bool
 }
 
-func Connect(name string, timeout time.Duration) (*Cap, error) {
-	return nil, errors.New("no Bluetooth in screenshot builds")
+func (f Found) ID() string { return f.Name }
+
+type Cap struct {
+	Found
+	*session.Session
 }
 
-func (c *Cap) Close() error { return nil }
+var errStub = errors.New("no Bluetooth in screenshot builds")
+
+func Discover(timeout, grace time.Duration, want string) ([]Found, error) { return nil, errStub }
+func Connect(f Found) (*Cap, error)                                       { return nil, errStub }
+func StopDiscover()                                                       {}
+func OnLost(func(id string))                                              {}
+func (c *Cap) Alive() bool                                                { return false }
+func (c *Cap) Close() error                                               { return nil }

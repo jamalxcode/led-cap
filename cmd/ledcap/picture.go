@@ -2,15 +2,10 @@ package main
 
 import (
 	"fmt"
-	"image"
-	"image/color"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
-	"time"
 
 	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/storage"
@@ -28,12 +23,11 @@ type picture struct {
 	name     string
 	frames   []protocol.Frame444
 	delays   []int
-	preview  *canvas.Image
+	preview  *ledPlayer
 	info     *widget.Label
 	fitSel   *widget.Select
 	modeSel  *widget.Select
 	sendBtn  *widget.Button
-	animGen  atomic.Int64
 	pickPath string
 }
 
@@ -46,7 +40,7 @@ func (u *ui) buildPictureCard() fyne.CanvasObject {
 	p.modeSel = widget.NewSelect(modeNames, nil)
 	p.modeSel.SetSelected("Static")
 
-	p.preview = newLEDImage()
+	p.preview = newLEDPlayer()
 	p.sendBtn = widget.NewButtonWithIcon("Send to Cap", theme.MailSendIcon(), u.sendPicture)
 	p.sendBtn.Importance = widget.HighImportance
 
@@ -64,7 +58,7 @@ func (u *ui) buildPictureCard() fyne.CanvasObject {
 				widget.NewLabel("Effect:"), container.NewHBox(p.modeSel, caption("for still pictures")),
 			)),
 			section("Preview"),
-			ledBox(p.preview),
+			ledBox(p.preview.img),
 			p.info,
 		),
 		p.sendBtn)
@@ -130,59 +124,7 @@ func (u *ui) renderPicture() {
 	}
 	p.info.SetText(desc)
 
-	gen := p.animGen.Add(1)
-	frames, delays := p.frames, p.delays
-	p.setPreview(frames[0])
-	if len(frames) > 1 {
-		go func() {
-			for i := 1; ; i = (i + 1) % len(frames) {
-				time.Sleep(time.Duration(max(delays[(i+len(frames)-1)%len(frames)], 20)) * time.Millisecond)
-				if p.animGen.Load() != gen {
-					return
-				}
-				f := frames[i]
-				fyne.Do(func() {
-					if p.animGen.Load() == gen {
-						p.setPreview(f)
-					}
-				})
-			}
-		}()
-	}
-}
-
-func (p *picture) setPreview(f protocol.Frame444) {
-	p.preview.Image = ledImage(f.W, f.H, func(x, y int) (color.RGBA, bool) {
-		c := f.Px[y*f.W+x]
-		// show what the cap can show: 4 bits per channel
-		r, g, b := protocol.RGB444(c[0])*17, protocol.RGB444(c[1])*17, protocol.RGB444(c[2])*17
-		return color.RGBA{r, g, b, 255}, r|g|b != 0
-	})
-	p.preview.SetMinSize(fyne.NewSize(float32(f.W*8), float32(f.H*8)))
-	p.preview.Refresh()
-}
-
-// ledImage draws a w×h panel as round LEDs, 8 px each.
-func ledImage(w, h int, at func(x, y int) (color.RGBA, bool)) image.Image {
-	const s = 8
-	img := image.NewRGBA(image.Rect(0, 0, w*s, h*s))
-	off := color.RGBA{24, 24, 24, 255}
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			c, on := at(x, y)
-			if !on {
-				c = off
-			}
-			for dy := 1; dy < s-1; dy++ {
-				for dx := 1; dx < s-1; dx++ {
-					if (dx*2-s+1)*(dx*2-s+1)+(dy*2-s+1)*(dy*2-s+1) <= (s-2)*(s-2) {
-						img.SetRGBA(x*s+dx, y*s+dy, c)
-					}
-				}
-			}
-		}
-	}
-	return img
+	p.preview.play(p.frames, p.delays)
 }
 
 func (u *ui) sendPicture() {
@@ -195,28 +137,13 @@ func (u *ui) sendPicture() {
 		p.info.SetText("Choose a picture first.")
 		return
 	}
+	u.stage.Stop()
 	mode := modeValues[p.modeSel.Selected]
 	frames, delays := p.frames, p.delays
 	speed := byte(u.speed.Value)
-	p.sendBtn.Disable()
-	u.progress.SetValue(0)
-	u.progress.Show()
-	u.msg.SetText("Sending picture…")
-	go func() {
-		err := c.SendPicture(frames, delays, mode, speed, func(i, n int) {
-			fyne.Do(func() { u.progress.SetValue(float64(i) / float64(n)) })
-		})
-		fyne.Do(func() {
-			u.progress.Hide()
-			p.sendBtn.Enable()
-			if err != nil {
-				u.addLog("picture failed: " + err.Error())
-				u.msg.SetText("Picture failed: " + err.Error())
-				return
-			}
-			u.msg.SetText("Picture sent ✓")
-		})
-	}()
+	u.upload("Picture", p.sendBtn, func(prog func(i, n int)) error {
+		return c.SendPicture(frames, delays, mode, speed, prog)
+	})
 }
 
 // isPicture is used for drag-and-drop filtering.

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds "LED Cap.app" for this Mac. Usage: scripts/build-mac-app.sh [--install]
+# Builds "LED Cap.app" (Apple Silicon and Intel). Usage: scripts/build-mac-app.sh [--install]
 #   --install  also copies it to ~/Applications
 set -eu
 cd "$(dirname "$0")/.."
@@ -7,7 +7,19 @@ APP="dist/LED Cap.app"
 VERSION=$(tr -d ' \n' < VERSION)
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "$APP/Contents/MacOS/ledcap" ./cmd/ledcap
+# Universal: one binary for Apple Silicon and Intel Macs, built in parallel.
+export MACOSX_DEPLOYMENT_TARGET=13.0
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+build() { # GOARCH clang-arch
+  CGO_ENABLED=1 GOOS=darwin GOARCH=$1 CC="clang -arch $2" CXX="clang++ -arch $2" \
+    go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "$TMP/$1" ./cmd/ledcap
+}
+build arm64 arm64 & ARM=$!
+build amd64 x86_64 & INTEL=$!
+wait $ARM
+wait $INTEL
+lipo -create -output "$APP/Contents/MacOS/ledcap" "$TMP/arm64" "$TMP/amd64"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -20,7 +32,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
-  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSBluetoothAlwaysUsageDescription</key><string>LED Cap uses Bluetooth to send your text to your LED cap. Nothing is sent anywhere else.</string>
 </dict>

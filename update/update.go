@@ -84,6 +84,8 @@ func (c *Checker) get(ctx context.Context, url string, limit int64) ([]byte, err
 
 // Latest asks GitHub for the newest release.
 func (c *Checker) Latest(ctx context.Context) (Release, error) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
 	url, prefix := c.LatestURL, c.Prefix
 	if url == "" {
 		url = LatestURL

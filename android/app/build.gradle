@@ -19,6 +19,28 @@ android {
         versionName ledcapVersion
     }
 
+    // Every release must be signed with the same key, or phones refuse the update.
+    // scripts/build-android.sh passes the kept copy of the key and checks the result.
+    def keystore = project.findProperty('ledcapKeystore')
+    if (keystore) {
+        signingConfigs {
+            ledcap {
+                storeFile file(keystore)
+                storePassword 'android' // Android's standard password for a debug key
+                keyAlias 'androiddebugkey'
+                keyPassword 'android'
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig keystore ? signingConfigs.ledcap : signingConfigs.debug
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

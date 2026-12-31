@@ -7,9 +7,11 @@
 | | |
 |---|---|
 | **Android** (12 or newer) | **[⬇ LEDCap.apk](https://github.com/jamalxcode/led-cap/releases/latest/download/LEDCap.apk)** |
-| **Mac** (Apple Silicon) | **[⬇ LEDCap-mac.zip](https://github.com/jamalxcode/led-cap/releases/latest/download/LEDCap-mac.zip)** |
+| **Mac** (macOS 13 or newer, Apple Silicon or Intel) | **[⬇ LEDCap-mac.zip](https://github.com/jamalxcode/led-cap/releases/latest/download/LEDCap-mac.zip)** |
 
-These links always give you the newest release. Older versions are on the
+These links always give you the newest release (now 1.8.0; direct links:
+[APK](https://github.com/jamalxcode/led-cap/releases/download/v1.8.0/LEDCap.apk),
+[Mac](https://github.com/jamalxcode/led-cap/releases/download/v1.8.0/LEDCap-mac.zip)). Older versions are on the
 [Releases](https://github.com/jamalxcode/led-cap/releases) page. Once installed,
 both apps can update themselves (see [Updating](#updating)).
 
@@ -21,7 +23,7 @@ text goes from your Mac or Android phone straight to the cap over Bluetooth. No 
 page, no web server, no cloud. Both apps go online only when you tap **Check for
 updates**.
 
-![The Mac app: sidebar, toolbar, message page with style options and a live LED preview](docs/screenshot.jpg)
+![The Mac app: a sidebar with eight pages, and the message page with a live LED preview](docs/screenshot.jpg)
 
 ## Install
 
@@ -69,6 +71,51 @@ or Spotlight. Without `--install`, the app is left in `dist/`.
 The first time you press **Connect cap**, macOS asks whether LED Cap may use
 Bluetooth. Click Allow. You can change this later in System Settings → Privacy &
 Security → Bluetooth.
+
+## What it does
+
+- **Message**: text and emoji, with ready-made colours, any custom colour, or a
+  different colour per word. The preview moves the way the cap will. Saved
+  messages keep their colours, effect and font. Choosing a colour for **All words**
+  clears the colours of single words.
+- **Party**: 95 one-tap shows with pictures, a search box, and favourites (tap the
+  star).
+- **Picture**: PNG, JPEG and animated GIF.
+- **Draw**: a pixel editor with pen, eraser, fill, undo and up to 32 animation
+  frames. Drawings are saved in the app.
+- **Playlist**: shows, saved messages and drawings that change by themselves every
+  10 seconds to 5 minutes, in order or shuffled. Sending something yourself
+  stops it.
+- **Countdown**: 10, 9, 8 … on the cap, timed so that it reaches zero at midnight or
+  any time you set, followed by a show you choose. Pick a style: just the last ten
+  seconds, or a two-minute New Year sequence (**Times Square**, **Goodbye 2026** or
+  **DJ drop**) that starts at 23:59, shows 2027 at 00:00 and celebrates until 00:01.
+  Until a sequence starts, other party shows take turns. **Try It Now** rehearses it.
+
+**Connection:** the app remembers your cap. With several caps nearby it asks which
+is yours (**Choose Cap…** asks again). If the cap goes out of range or stops
+answering, the app reconnects by itself, and a playlist or countdown carries on.
+Only effects known to work on your kind of cap are offered.
+
+Playlists and countdowns run from the app, so keep it open and the cap in range. On
+Android they also keep running with the screen off, with a notification to stop them.
+
+## Midnight sequences
+
+| Times Square | Goodbye 2026 | DJ drop |
+|---|---|---|
+| ![A ball drops beside the seconds, then 2027](docs/midnight-square.gif) | ![2026 loses its lights, then 2027 in gold](docs/midnight-goodbye.gif) | ![Music bars climb, then 2027](docs/midnight-dj.gif) |
+
+These are shortened previews. On the cap a sequence runs from 23:59:00 to 00:01:00 by your
+Mac's or phone's clock, with 2027 at 00:00:00:
+
+1. Connect the cap and open **Countdown** (on Android it's on the **Playlist** tab).
+2. Choose a **Style** and press **Try It Now** to rehearse: it reaches 2027 in 75 seconds.
+3. Set the time to **Midnight** and press **Start Countdown**. Keep the app open and near
+   the cap. Party shows, or your own playlist, play until 23:59.
+
+The sequences need an iLed cap. Their timing is tested against a simulated cap, not yet a
+real one, so rehearse before the big moment.
 
 ## Birthday party
 
@@ -200,14 +247,15 @@ Added in 1.7, more animations:
 49. **Heartbeat line**: a pulse line, a beating heart, then 2027
 50. **Two hearts meet**: two hearts join into one
 
-The countdown isn't tied to the clock: it starts when the upload finishes, and the
-cap repeats it. For next year, change `oldYear` and `newYear` in `party/newyear.go`.
+This countdown isn't tied to the clock: it starts when the upload finishes, and the
+cap repeats it. For one that is, use the **Countdown** page. For
+next year, change `oldYear` and `newYear` in `party/newyear.go`.
 
 The Speed slider sets how fast messages scroll.
 
 ## Android
 
-![The Android app: Material 3 message page with LED preview, colour chips and bottom navigation](docs/android.png)
+![The Android app: the Message, Party, Draw and Playlist pages](docs/android.png)
 
 The Android app uses the same Go core, compiled with `gomobile`. A small Java shell
 does phone Bluetooth and draws text with Android's own fonts, so emoji and every
@@ -234,11 +282,13 @@ On the phone:
 The app follows Material 3: it takes its colours from your wallpaper (Material
 You) and follows the phone's light or dark mode.
 
-- The bottom bar switches between **Message**, **Party**, **Picture** and
-  **Settings**.
+- The bottom bar switches between **Message**, **Party**, **Picture** (photos and
+  drawing), **Playlist** (with the countdown) and **Settings**.
 - The round button at the bottom right does the page's main job: **Connect**
-  until the cap is connected, then **Send** (or **Surprise me** on the Party tab).
-  The first connect asks for the "Nearby devices" permission once.
+  until the cap is connected, then **Send** (or **Surprise me** on the Party tab, **Play** on the Playlist tab).
+  The first connect asks for the "Nearby devices" permission once. Starting a playlist or countdown asks to show
+  notifications: the notification keeps it running with the screen off and has a
+  **Stop** button.
 - The Bluetooth icon at the top connects or disconnects. The **⋮** menu has
   **Check for updates**, **Bluetooth log** and **About**.
 - **Settings** has brightness, speed, screen on/off, the panel size and protocol.
@@ -246,13 +296,13 @@ You) and follows the phone's light or dark mode.
 
 ## Use (Mac)
 
+The app is laid out like other Mac apps: a sidebar with **Message**, **Party**,
+**Picture**, **Draw**, **Playlist**, **Countdown**, **Saved Messages** and **Display**, a
+toolbar with the connection status and **Connect** button, and the usual menus. It uses
+the system font and follows your accent colour and light or dark mode.
+
 1. Switch the cap on and **fully close the CoolLED1248 phone app**. The cap accepts
    only one Bluetooth connection at a time.
-The app is laid out like other Mac apps: a sidebar with **Message**, **Party**,
-**Picture**, **Saved Messages** and **Display**, a toolbar with the
-connection status and **Connect** button, and the usual menus. It uses the system
-font and follows your accent colour and light or dark mode.
-
 2. Click **Connect** (⌘K). The app finds the cap and reads its panel size.
 3. Type a message. Pick a colour (or rainbow) and an effect. The preview shows exactly
    which LEDs will light.
@@ -268,7 +318,7 @@ font and follows your accent colour and light or dark mode.
 7. The **Display** page has brightness, speed and screen on/off (also in the **Cap**
    menu). **Save Message** (⌘S) keeps a message on the **Saved Messages** page,
    stored only on this Mac in the app's preferences.
-8. **Settings…** (⌘,) has the panel size, the protocol and updates. ⌘1–⌘5 switch
+8. **Settings…** (⌘,) has the panel size, the protocol and updates. ⌘1–⌘8 switch
    pages.
 
 ## If nothing shows on the cap
@@ -302,7 +352,9 @@ and you can change it in Settings.
 | `session/` | The conversation with a cap: reply framing, uploads with acks, both dialects. Shared by Mac and Android; tested against a simulated cap. |
 | `ble/` | Mac Bluetooth: scan and connect, using `tinygo.org/x/bluetooth` (CoreBluetooth). |
 | `update/` | Mac Check for Updates: reads the latest GitHub release, verifies and installs the Mac app. (Android: `android/…/Updater.java`.) |
-| `party/` | The 45 birthday and 50 New Year shows: pixel art, a 3×5 font, animations and banners. |
+| `party/` | The 45 birthday and 50 New Year shows and the midnight sequences: pixel art, a 3×5 font, animations and banners. |
+| `stage/` | Runs the playlist, countdown and midnight sequences against the clock. |
+| `art/`, `message/` | Saved drawings and the pixel editor's logic; saved messages. |
 | `mobile/` | Go API for the Android app (`gomobile bind`). |
 | `android/` | Android app (Java, no extra libraries): Bluetooth, screen, text drawing. |
 | `scripts/build-android.sh` | Builds `dist/LEDCap.apk`. |

@@ -117,3 +117,17 @@ code plus separate iOS and Google Play QR codes.
     an occasion picker, Birthday or New Year 2027. Released as v1.6.0.
 23. **"add 20 more animations for new year"** 20 more animations in
     `party/newyear2.go`, for 50 New Year shows and 95 in all. Released as v1.7.0.
+24. **"review the app, how can it be made better? give me 10 suggestions"**, then
+    **"do all"** and **"review code for any bugs, issues, locking, hanging, and make
+    it robust and quickly recovers"** Automatic reconnect, a cap chooser, playlists,
+    a countdown tied to the clock, favourites and search with pictures, a pixel
+    editor, custom and per-word colours, a universal Mac build and guarded Android
+    signing. A stuck or silent cap is noticed and reconnected. See DESIGN.md.
+25. **"i need a sequence that 1 minute long then new year 2027 then 1 minute long …
+    tied to the actual clock … give me 5 suggestions"** Suggested Times Square, Rocket
+    launch, Champagne, Goodbye 2026 and DJ drop.
+26. **"do 1 4 5 and i will choose. if i choose before the time, different sequences
+    play until the time starts"** Times Square, Goodbye 2026 and DJ drop on the
+    Countdown page, with a preview, a rehearsal button, and party shows until 23:59.
+27. **"update readme convo git with links for downloads"** Items 24 to 26 released as
+    v1.8.0, with this log, the README and its download links brought up to date.

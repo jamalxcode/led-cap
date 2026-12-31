@@ -114,3 +114,46 @@ func TestSheet(t *testing.T) {
 	defer fh.Close()
 	png.Encode(fh, img)
 }
+
+func TestFindThumbAndClockCountdown(t *testing.T) {
+	if n := len(Find("  ")); n != len(Presets) {
+		t.Fatalf("empty search found %d", n)
+	}
+	if r := Find("cake BIRTH"); len(r) < 2 {
+		t.Fatalf("cake: %v", r)
+	}
+	if len(Find("zzz")) != 0 {
+		t.Fatal("zzz found something")
+	}
+	for _, word := range []string{"2027", "YAY!"} {
+		for _, short := range []bool{false, true} {
+			s := ClockCountdown(Params{W: 32, H: 16}, 10, word, short)
+			total := 0
+			for _, d := range s.Delays[:10] {
+				total += d
+			}
+			if total != 10000 || len(s.Frames) > render.MaxFrames {
+				t.Fatalf("digits take %d ms, %d frames", total, len(s.Frames))
+			}
+		}
+	}
+	for _, pr := range Presets {
+		s, _ := Build(pr.ID, Params{W: 32, H: 16})
+		if f := s.Thumb(32); f.W != 32 || f.H != 16 {
+			t.Fatalf("%s thumb %dx%d", pr.ID, f.W, f.H)
+		}
+	}
+}
+
+func TestPreviewDirections(t *testing.T) {
+	f := protocol.Frame444{W: 40, H: 16, Px: make([]protocol.RGB, 640)}
+	for i := range f.Px {
+		f.Px[i] = protocol.RGB{255, 0, 0}
+	}
+	for _, m := range protocol.Modes {
+		fr, d := Show{Frames: []protocol.Frame444{f}, Delays: []int{0}, Mode: m}.Preview(32)
+		if len(fr) == 0 || len(fr) != len(d) || fr[0].W != 32 && m != protocol.ModeStatic {
+			t.Fatalf("mode %v: %d frames", m, len(fr))
+		}
+	}
+}

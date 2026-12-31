@@ -42,13 +42,14 @@ func (u *ui) buildMenu() {
 		item("Select All", cmdKey(fyne.KeyA, 0), func() { u.editShortcut(&fyne.ShortcutSelectAll{}) }),
 	)
 	connect := item("Connect", cmdKey(fyne.KeyK, 0), u.connect)
+	choose := fyne.NewMenuItem("Choose Cap…", u.chooseCap)
 	disconnect := item("Disconnect", cmdKey(fyne.KeyK, fyne.KeyModifierShift), u.disconnect)
 	on := fyne.NewMenuItem("Turn Screen On", func() { u.screen(true) })
 	off := fyne.NewMenuItem("Turn Screen Off", func() { u.screen(false) })
 	u.capItems = map[string]*fyne.MenuItem{"connect": connect, "disconnect": disconnect, "on": on, "off": off}
-	capMenu := fyne.NewMenu("Cap", connect, disconnect, fyne.NewMenuItemSeparator(), on, off)
+	capMenu := fyne.NewMenu("Cap", connect, choose, disconnect, fyne.NewMenuItemSeparator(), on, off)
 
-	keys := []fyne.KeyName{fyne.Key1, fyne.Key2, fyne.Key3, fyne.Key4, fyne.Key5}
+	keys := []fyne.KeyName{fyne.Key1, fyne.Key2, fyne.Key3, fyne.Key4, fyne.Key5, fyne.Key6, fyne.Key7, fyne.Key8}
 	var views []*fyne.MenuItem
 	for i, p := range u.pages {
 		views = append(views, item(p.title, cmdKey(keys[i], 0), func() { u.showPage(i) }))
@@ -82,8 +83,15 @@ func (u *ui) setMenuConnected(on bool) {
 // sendCurrent sends whatever the visible page sends.
 func (u *ui) sendCurrent() {
 	switch u.prefs.IntWithFallback("page", 0) {
+	case 1:
+		if u.party.last != nil {
+			u.showParty(*u.party.last)
+		}
 	case 2:
 		u.sendPicture()
+	case 3:
+		u.sendDrawing()
+	case 4, 5, 7: // these have their own buttons
 	default:
 		u.showPage(0)
 		u.send()
@@ -112,6 +120,7 @@ func (u *ui) showHelp() {
 		"3. Type a message and press Return, or pick a Party show or a picture.",
 		"",
 		"Panel size and protocol are in LED Cap → Settings… (⌘,).",
+		"If the cap goes out of range, LED Cap reconnects by itself.",
 		"If something doesn't show, open View → Bluetooth Log (⌥⌘L) and copy it.",
 	}, "\n"), u.w)
 }
@@ -148,6 +157,8 @@ func (u *ui) showSettings() {
 
 // showLog opens the Bluetooth Log window.
 func (u *ui) showLog() {
+	u.logShown = true
+	u.showLogLines()
 	if u.logWin != nil {
 		u.logWin.Show()
 		u.logWin.RequestFocus()
@@ -165,7 +176,7 @@ func (u *ui) showLog() {
 		container.NewPadded(container.NewHBox(caption("What was sent to and received from the cap."), layoutSpacer(), clear, copyBtn)),
 		nil, nil, u.logScroll))
 	w.Resize(fyne.NewSize(640, 420))
-	w.SetCloseIntercept(func() { w.Hide() })
+	w.SetCloseIntercept(func() { u.logShown = false; w.Hide() })
 	u.logWin = w
 	w.Show()
 }

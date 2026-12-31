@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jamalxcode/led-cap/protocol"
@@ -36,7 +37,6 @@ type Transport interface {
 
 // Session talks to one connected cap. Feed every FFF1 notification to OnNotify.
 type Session struct {
-	Dialect   Dialect
 	Log       func(string)  // optional packet log
 	ChunkSize int           // bytes per GATT write (MTU - 3)
 	Pace      time.Duration // pause after each write-without-response
@@ -49,17 +49,101 @@ type Session struct {
 	mu      sync.Mutex
 	noResp  bool // characteristic refused write-with-response
 	pkgSize int
+
+	// OnDead is called once, on its own goroutine, when the cap stops answering
+	// or a write fails, so the app can reconnect. Set it before sending.
+	OnDead   func(why error)
+	deadOnce sync.Once
+	dialect  atomic.Value
+
+	closed    chan struct{} // closed by Abort
+	closeOnce sync.Once
+	rate      float64   // compressed bytes per second, measured on uploads (guarded by mu)
+	holdUntil time.Time // when the cap should get the last packet (guarded by mu)
+}
+
+// ErrClosed is returned once the connection is gone.
+var ErrClosed = errors.New("the connection to the cap was lost")
+
+// Abort ends the session: anything waiting for the cap fails with ErrClosed at once.
+func (c *Session) Abort() { c.closeOnce.Do(func() { close(c.closed) }) }
+
+// Dialect is the command set in use; SetDialect changes it.
+func (c *Session) Dialect() Dialect     { return c.dialect.Load().(Dialect) }
+func (c *Session) SetDialect(d Dialect) { c.dialect.Store(d) }
+
+const (
+	writeTimeout = 5 * time.Second
+	maxResends   = 50      // packets the cap may ask for again in one upload
+	maxReply     = 1 << 16 // an unfinished reply longer than this is noise
+)
+
+// dead reports that the link is no use any more. The session is closed, so
+// everything queued behind this fails at once instead of timing out in turn.
+func (c *Session) dead(why error) error {
+	if c.Closed() {
+		return ErrClosed
+	}
+	c.logf("giving up on this connection: %v", why)
+	c.Abort()
+	c.deadOnce.Do(func() {
+		if c.OnDead != nil {
+			go c.OnDead(why)
+		}
+	})
+	return why
+}
+
+var errWriteTimeout = errors.New("the cap stopped accepting data")
+
+// writeChunk is one Bluetooth write that can't hang: it ends when the write
+// does, when the connection is lost, or after writeTimeout.
+func (c *Session) writeChunk(b []byte, withResp bool) error {
+	done := make(chan error, 1)
+	go func() { done <- c.t.WriteChunk(b, withResp) }()
+	t := time.NewTimer(writeTimeout)
+	defer t.Stop()
+	select {
+	case err := <-done:
+		return err
+	case <-c.closed:
+		return ErrClosed
+	case <-t.C:
+		return errWriteTimeout
+	}
+}
+
+// Closed reports whether Abort was called.
+func (c *Session) Closed() bool {
+	select {
+	case <-c.closed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Effects lists the effects offered for a dialect. Only the ones known to work
+// on iLed caps are offered there.
+func Effects(d Dialect) []protocol.Mode {
+	if d == DialectILed {
+		return []protocol.Mode{protocol.ModeLeft, protocol.ModeRight, protocol.ModeStatic}
+	}
+	return []protocol.Mode{protocol.ModeLeft, protocol.ModeRight, protocol.ModeUp, protocol.ModeDown,
+		protocol.ModeStatic, protocol.ModeSnowflake, protocol.ModePicture, protocol.ModeLaser}
 }
 
 // New starts a session on a transport.
 func New(t Transport, d Dialect, chunkSize int) *Session {
-	return &Session{Dialect: d, ChunkSize: chunkSize, t: t,
-		replies: make(chan []byte, 32), raw: make(chan struct{}, 32)}
+	s := &Session{ChunkSize: chunkSize, t: t,
+		replies: make(chan []byte, 32), raw: make(chan struct{}, 32), closed: make(chan struct{})}
+	s.dialect.Store(d)
+	return s
 }
 
 // Speed sets the scroll speed (CoolLEDX caps; iLed caps take it with the next upload).
 func (c *Session) Speed(v byte) error {
-	if c.Dialect == DialectILed {
+	if c.Dialect() == DialectILed {
 		return nil
 	}
 	return c.Write(protocol.Speed(v), false)
@@ -67,13 +151,13 @@ func (c *Session) Speed(v byte) error {
 
 // SendFrame shows full-colour rendered text. panelW is the visible width.
 func (c *Session) SendFrame(f protocol.Frame444, textLen int, mode protocol.Mode, panelW int, speed byte, progress func(i, n int)) error {
-	if c.Dialect == DialectILed {
+	if c.Dialect() == DialectILed {
 		if mode == protocol.ModeStatic && f.W > panelW {
 			f = f.Crop((f.W-panelW)/2, panelW)
 		}
 		return c.SendPicture([]protocol.Frame444{f}, []int{0}, mode, speed, progress)
 	}
-	return c.SendText(textLen, protocol.GridFrom444(f), mode, panelW, speed, progress)
+	return c.SendText(textLen, protocol.GridFromText(f), mode, panelW, speed, progress)
 }
 
 func (c *Session) logf(format string, a ...any) {
@@ -82,9 +166,17 @@ func (c *Session) logf(format string, a ...any) {
 	}
 }
 
+// brief keeps log lines short: uploads are kilobytes long.
+func brief(b []byte) string {
+	if len(b) > 48 {
+		return fmt.Sprintf("% x … (%d bytes)", b[:48], len(b))
+	}
+	return fmt.Sprintf("% x", b)
+}
+
 // OnNotify reassembles 01…03 frames from notifications.
 func (c *Session) OnNotify(b []byte) {
-	c.logf("← % x", b)
+	c.logf("← %s", brief(b))
 	select {
 	case c.raw <- struct{}{}:
 	default:
@@ -92,6 +184,10 @@ func (c *Session) OnNotify(b []byte) {
 	c.asmMu.Lock()
 	defer c.asmMu.Unlock()
 	c.asm = append(c.asm, b...)
+	if len(c.asm) > maxReply {
+		c.asm = c.asm[:0]
+		return
+	}
 	for {
 		start := -1
 		for i, x := range c.asm {
@@ -139,24 +235,27 @@ func (c *Session) drain() {
 // writeFrame sends one framed packet in ChunkSize pieces. The iLed dialect
 // tries write-with-response first, like the official app, and falls back.
 func (c *Session) writeFrame(frame []byte) error {
-	c.logf("→ % x", frame)
-	withResp := c.Dialect == DialectILed && !c.noResp
+	if c.Closed() {
+		return ErrClosed
+	}
+	c.logf("→ %s", brief(frame))
+	withResp := c.Dialect() == DialectILed && !c.noResp
 	size := max(c.ChunkSize, 20)
 	for i := 0; i < len(frame); i += size {
 		part := frame[i:min(i+size, len(frame))]
 		if withResp {
-			err := c.t.WriteChunk(part, true)
+			err := c.writeChunk(part, true)
 			if err == nil {
 				continue
 			}
-			if i != 0 {
-				return err
+			if i != 0 || errors.Is(err, errWriteTimeout) || errors.Is(err, ErrClosed) {
+				return c.dead(err)
 			}
 			c.logf("write-with-response refused (%v), using write-without-response", err)
 			c.noResp, withResp = true, false
 		}
-		if err := c.t.WriteChunk(part, false); err != nil {
-			return err
+		if err := c.writeChunk(part, false); err != nil {
+			return c.dead(err)
 		}
 		if c.Pace > 0 {
 			time.Sleep(c.Pace)
@@ -178,6 +277,8 @@ func (c *Session) Write(frame []byte, wantAck bool) error {
 		case <-c.raw:
 		case <-time.After(1500 * time.Millisecond):
 			c.logf("(no reply, continuing)")
+		case <-c.closed:
+			return ErrClosed
 		}
 	}
 	return nil
@@ -198,6 +299,8 @@ func (c *Session) request(frame []byte, cmd byte, timeout time.Duration) ([]byte
 			}
 		case <-deadline:
 			return nil, nil
+		case <-c.closed:
+			return nil, ErrClosed
 		}
 	}
 }
@@ -210,12 +313,12 @@ func (c *Session) requestRetry(frame []byte, cmd byte, tries int) ([]byte, error
 		}
 		c.logf("no reply to 0x%02x, retrying", cmd)
 	}
-	return nil, fmt.Errorf("the cap did not answer command 0x%02x", cmd)
+	return nil, c.dead(fmt.Errorf("the cap did not answer (command 0x%02x)", cmd))
 }
 
 // Brightness sets brightness in the cap's dialect.
 func (c *Session) Brightness(v byte) error {
-	if c.Dialect == DialectILed {
+	if c.Dialect() == DialectILed {
 		return c.Write(protocol.ILedBrightness(max(v, 5)), false)
 	}
 	return c.Write(protocol.Brightness(v), false)
@@ -223,7 +326,7 @@ func (c *Session) Brightness(v byte) error {
 
 // Power switches the screen.
 func (c *Session) Power(on bool) error {
-	if c.Dialect == DialectILed {
+	if c.Dialect() == DialectILed {
 		return c.Write(protocol.ILedPower(on), false)
 	}
 	return c.Write(protocol.Power(on), false)
@@ -231,7 +334,7 @@ func (c *Session) Power(on bool) error {
 
 // SendText shows a rendered grid. panelW is the visible width; speed 0..255.
 func (c *Session) SendText(textLen int, g *protocol.Grid, mode protocol.Mode, panelW int, speed byte, progress func(i, n int)) error {
-	if c.Dialect == DialectILed {
+	if c.Dialect() == DialectILed {
 		return c.sendILed(g, mode, panelW, speed, progress)
 	}
 	chunks := protocol.Chunks(protocol.CmdText, protocol.TextPayload(textLen, protocol.Planes(g)))
@@ -287,7 +390,30 @@ func (c *Session) uploadILed(prog []byte, progress func(i, n int)) error {
 			return rejectedError{p[1]}
 		}
 	}
+	total := 0
+	for _, p := range packets {
+		total += len(p)
+	}
+	began, held, resends := time.Now(), time.Duration(0), 0
 	for idx := 0; idx < len(packets); {
+		if !c.holdUntil.IsZero() {
+			// The cap starts playing when it has the last packet, so time that
+			// one. Any spare time is spread over all packets, to avoid one long
+			// silence in the middle of an upload.
+			rest := 0
+			for _, p := range packets[idx:] {
+				rest += len(p)
+			}
+			need := time.Duration(float64(rest) / c.speed() * float64(time.Second))
+			if wait := (time.Until(c.holdUntil) - need) / time.Duration(len(packets)-idx); wait > 0 {
+				select {
+				case <-time.After(wait):
+				case <-c.closed:
+					return ErrClosed
+				}
+				held += wait
+			}
+		}
 		p, err := c.requestRetry(packets[idx], protocol.ILedCmdProgramData, 3)
 		if err != nil {
 			return err
@@ -306,11 +432,51 @@ func (c *Session) uploadILed(prog []byte, progress func(i, n int)) error {
 			if len(p) > 3 {
 				idx = int(p[2])<<8 | int(p[3])
 			}
+			if resends++; resends > maxResends || idx >= len(packets) {
+				return errors.New("the cap kept asking for the same data")
+			}
 		default:
 			return fmt.Errorf("the cap reported an upload error (status %d)", st)
 		}
 	}
+	if d := (time.Since(began) - held).Seconds(); d > 0 {
+		c.rate = float64(total) / d
+	}
 	return nil
+}
+
+// speed is the measured upload rate in bytes per second, or a cautious guess. Caller holds c.mu.
+func (c *Session) speed() float64 {
+	if c.rate > 0 {
+		return c.rate
+	}
+	return 3000
+}
+
+// UploadTime estimates how long an animation takes to send.
+func (c *Session) UploadTime(frames []protocol.Frame444, delays []int) time.Duration {
+	n := len(protocol.LZSS(protocol.ILedPictureProgram(frames, delays, protocol.ModeStatic, 0)))
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return time.Duration(float64(n) / c.speed() * float64(time.Second))
+}
+
+// SendTimed sends an animation to an iLed cap so that it starts playing at start:
+// everything goes ahead of time except the last packet. Unlike SendPicture it
+// never drops frames; if the cap refuses the size, Rejected(err) is true.
+func (c *Session) SendTimed(frames []protocol.Frame444, delays []int, start time.Time, progress func(i, n int)) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ensurePackageSize()
+	c.holdUntil = start
+	defer func() { c.holdUntil = time.Time{} }()
+	return c.uploadILed(protocol.ILedPictureProgram(frames, delays, protocol.ModeStatic, 0), progress)
+}
+
+// Rejected reports whether err means the cap refused an upload, usually for its size.
+func Rejected(err error) bool {
+	var r rejectedError
+	return errors.As(err, &r)
 }
 
 // ensurePackageSize asks an iLed cap for its upload chunk size once. Caller holds c.mu.
@@ -334,7 +500,7 @@ func (c *Session) SendPicture(frames []protocol.Frame444, delays []int, mode pro
 	if len(frames) == 0 {
 		return errors.New("no picture")
 	}
-	if c.Dialect != DialectILed {
+	if c.Dialect() != DialectILed {
 		// CoolLEDX caps: 1 bit per colour, first frame only
 		g := protocol.GridFrom444(frames[0])
 		chunks := protocol.Chunks(protocol.CmdImage, protocol.ImagePayload(protocol.Planes(g)))
