@@ -360,3 +360,31 @@ uninstall and reinstall. It must never be in this repository.
 Tested with two emulators, one acting as an iLed cap over Bluetooth: dropped links,
 Bluetooth off and on, a frozen and a silent cap, the app killed mid-countdown, and
 5,500 random taps. Not tested on Android 12 to 14.
+
+## Version 1.9: Count 27
+
+The countdowns moved from the Playlist page (Android) and the Countdown page (Mac) to a
+**Count 27** tab, with a moving preview of each instead of a menu. Android's bottom bar
+allows five tabs, so Settings became a button in the top bar.
+
+The **▶** on a tile runs that countdown right away: 75 seconds to zero for a sequence, 20
+for the plain one. A test puts a countdown that's already set aside and sets it again when
+the test ends or is stopped, on Android also after the app was closed.
+
+**New Year only.** The 45 birthday shows, the age field and the occasion switch are gone
+(they remain in v1.8.1). Eight neutral ones, such as Confetti and Fireworks, stay in
+`party/warmups.go`, unlisted, to fill the time before a countdown without showing 2027
+early. Playlists and favourites skip shows that no longer exist. Both apps now open on
+Count 27.
+
+**Simpler choosing.** Ten changes, in both apps:
+
+- One big button sets the countdown for midnight; the time and the next show are under More.
+- `party/groups.go` sorts the shows into five groups plus a Best list; a test checks that
+  every show is in exactly one group. Favourites always come first.
+- Tiles move. `Show.Clip` picks at most 20 moments (40 for a message) from the first 70% of
+  a show, since most end with the same 2027. One timer turns all tiles, only those on screen.
+- The "on the cap now" bar's Stop ends a test or playlist, or sends a dark screen. It has no
+  Stop while the countdown for midnight is waiting or running.
+- Three tabs instead of five. The app looks for the cap when it opens; Android asks for the
+  Bluetooth permission this way only once.

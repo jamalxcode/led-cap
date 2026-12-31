@@ -14,6 +14,7 @@ import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.TypedValue;
+import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
@@ -23,6 +24,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.IntentCompat;
@@ -60,8 +62,9 @@ import java.util.Set;
 
 /**
  * The app's one screen, laid out the Material 3 way: a top app bar (connect,
- * overflow menu), bottom navigation between Message, Party, Picture and
- * Settings, and a floating action button for the page's main action.
+ * settings, overflow menu), bottom navigation between Count 27, Shows and Create,
+ * a floating action button for the page's main action, and a bar with what's on
+ * the cap now.
  */
 public class MainActivity extends AppCompatActivity implements Hub.Ui {
     private static final int REQ_PERMS = 1, REQ_PICTURE = 2, REQ_NOTIFY = 3;
@@ -69,9 +72,11 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
     private static final List<String> EFFECT_KEYS = List.of("left", "right", "up", "down", "static", "snow", "picture", "laser");
     private static final String[] FITS = {"Fit whole picture", "Fill screen (crop)", "Fit height (for scrolling)"};
     private static final String[] PROTOCOLS = {"Automatic (from the cap's name)", "iLed (iLedHat…)", "CoolLEDX"};
-    private static final int PAGE_TEXT = 0, PAGE_PARTY = 1, PAGE_PICTURE = 2, PAGE_PLAYLIST = 3, PAGE_SETTINGS = 4;
-    private static final int[] NAV_IDS = {R.id.nav_text, R.id.nav_party, R.id.nav_picture, R.id.nav_playlist, R.id.nav_settings};
-    private static final int FAVOURITES = -1;
+    private static final int PAGE_TEXT = 0, PAGE_PARTY = 1, PAGE_PICTURE = 2, PAGE_PLAYLIST = 3, PAGE_SETTINGS = 4, PAGE_COUNT = 5;
+    private static final int PAGES = 6;
+
+    /** The tab a page belongs to; Settings opens from the top bar instead. */
+    private static int navOf(int page) { return page == PAGE_COUNT ? R.id.nav_count : page == PAGE_PARTY || page == PAGE_PLAYLIST ? R.id.nav_party : R.id.nav_create; }
 
     private Hub hub;
     private SharedPreferences prefs;
@@ -83,17 +88,25 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
     private BottomNavigationView nav;
     private View[] pages;
     private int page;
-    private boolean drawing, choose;
+    private boolean drawing, choose, marking, typing;
 
     private TextInputLayout textLayout;
-    private TextInputEditText text, heightEdit, widthEdit, partyName, partyAge, partySearch;
+    private TextInputEditText text, heightEdit, widthEdit, partyName, partySearch;
     private MaterialAutoCompleteTextView effectMenu, picEffectMenu;
     private String color = "white", effect = "left", picEffect = "static", effectsFor = "";
     private final List<String> words = new ArrayList<>(); // colour per word
     private int word = -1; // the word being coloured, -1 for all
     private ColorChips colors;
     private ChipGroup wordChips;
-    private int fitIdx, protoIdx, occasion;
+    private int fitIdx, protoIdx;
+    private int group = -2; // on the Shows page: -2 best, -1 all, then the groups
+    private final List<Integer> listed = new ArrayList<>(); // the shows on the page, in order
+    private final List<ClipView> clips = new ArrayList<>();
+    private int turn, named = -1; // named: the show the name box is for
+    private boolean started;
+    private final Runnable turner = this::turn;
+    private View now;
+    private TextView nowLabel, nowTitle;
     private MaterialSwitch thin;
     private LedView preview, picPreview, partyPreview;
     private Slider bright, speed;
@@ -102,6 +115,11 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
     private final List<View> needsCap = new ArrayList<>();
     private DrawPage draw;
     private PlaylistPage playlist;
+    private CountPage count;
+    private int tab; // the page to go back to from Settings
+    private final OnBackPressedCallback back = new OnBackPressedCallback(false) {
+        @Override public void handleOnBackPressed() { showPage(tab); }
+    };
     private AlertDialog chooser;
     private boolean filling; // the app, not the user, is writing in the panel size fields
     private final Runnable panelTyped = this::panelTyped, search = this::fillParty;
@@ -122,8 +140,21 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
         progress = findViewById(R.id.progress);
         fab = findViewById(R.id.fab);
         nav = findViewById(R.id.nav);
-        pages = new View[]{findViewById(R.id.page_text), findViewById(R.id.page_party), findViewById(R.id.page_picture), findViewById(R.id.page_playlist), findViewById(R.id.page_settings)};
+        pages = new View[]{findViewById(R.id.page_text), findViewById(R.id.page_party), findViewById(R.id.page_picture), findViewById(R.id.page_playlist), findViewById(R.id.page_settings), findViewById(R.id.page_count)};
         applyInsets();
+        now = findViewById(R.id.now);
+        nowLabel = findViewById(R.id.now_label);
+        nowTitle = findViewById(R.id.now_title);
+        findViewById(R.id.now_stop).setOnClickListener(v -> hub.stopNow());
+        findViewById(R.id.now_next).setOnClickListener(v -> nextNow());
+        this.<MaterialButtonToggleGroup>findViewById(R.id.sub_shows).addOnButtonCheckedListener((g, id, on) -> {
+            if (on && !marking) showPage(id == R.id.sub_party ? PAGE_PARTY : PAGE_PLAYLIST);
+        });
+        this.<MaterialButtonToggleGroup>findViewById(R.id.sub_create).addOnButtonCheckedListener((g, id, on) -> {
+            if (!on || marking) return;
+            if (id != R.id.sub_text) setDrawing(id == R.id.sub_draw);
+            showPage(id == R.id.sub_text ? PAGE_TEXT : PAGE_PICTURE);
+        });
 
         buildTextPage();
         buildPartyPage();
@@ -131,20 +162,39 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
         buildSettingsPage();
         draw = new DrawPage(this, hub);
         playlist = new PlaylistPage(this, hub);
+        count = new CountPage(this, hub);
+        getOnBackPressedDispatcher().addCallback(this, back);
 
         nav.setOnItemSelectedListener(item -> {
             int id = item.getItemId();
-            for (int i = 0; i < NAV_IDS.length; i++) if (NAV_IDS[i] == id) showPage(i);
+            if (page == PAGE_SETTINGS || id != navOf(page)) {
+                showPage(id == R.id.nav_count ? PAGE_COUNT : id == R.id.nav_party ? prefs.getInt("subShows", PAGE_PARTY) : prefs.getInt("subCreate", PAGE_TEXT));
+            }
             return true;
         });
         fab.setOnClickListener(v -> onFab());
-        int start = Math.min(Math.max(prefs.getInt("page", PAGE_TEXT), 0), NAV_IDS.length - 1);
-        nav.setSelectedItemId(NAV_IDS[start]);
+        // A fresh start opens the countdowns; a rebuilt screen stays where it was.
+        int start = b == null ? PAGE_COUNT : Math.min(Math.max(prefs.getInt("page", PAGE_COUNT), 0), PAGES - 1);
+        tab = Math.min(Math.max(prefs.getInt("tab", PAGE_COUNT), 0), PAGES - 1);
+        if (tab == PAGE_SETTINGS) tab = PAGE_COUNT;
         showPage(start);
 
         hub.attach(this);
         refresh();
-        if (b == null) handleShare(getIntent());
+        if (b == null) {
+            handleShare(getIntent());
+            autoConnect();
+        }
+    }
+
+    /** Finds the cap when the app opens. The Bluetooth permission is asked for only once this way. */
+    private void autoConnect() {
+        if (hub.connected || hub.connecting) return;
+        boolean may = checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+                && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
+        if (!may && prefs.getBoolean("askedBluetooth", false)) return;
+        prefs.edit().putBoolean("askedBluetooth", true).apply();
+        connect(false);
     }
 
     /** Edge to edge: the app bar takes the status bar, the bottom bar the navigation bar, the keyboard pushes the content up. */
@@ -153,9 +203,10 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root), (v, wi) -> {
             Insets bars = wi.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
             Insets ime = wi.getInsets(WindowInsetsCompat.Type.ime());
-            boolean typing = ime.bottom > bars.bottom;
+            typing = ime.bottom > bars.bottom;
             appbar.setPadding(bars.left, bars.top, bars.right, 0);
             nav.setVisibility(typing ? View.GONE : View.VISIBLE);
+            if (now != null && playlist != null) refreshNow();
             v.setPadding(0, 0, 0, typing ? ime.bottom : 0);
             return wi;
         });
@@ -164,14 +215,67 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
     private void showPage(int p) {
         flushPanel();
         page = p;
-        prefs.edit().putInt("page", p).apply();
+        if (p != PAGE_SETTINGS) tab = p;
+        SharedPreferences.Editor e = prefs.edit().putInt("page", p).putInt("tab", tab);
+        if (p == PAGE_PARTY || p == PAGE_PLAYLIST) e.putInt("subShows", p);
+        if (p == PAGE_TEXT || p == PAGE_PICTURE) e.putInt("subCreate", p);
+        e.apply();
+        back.setEnabled(p == PAGE_SETTINGS);
+        markTab();
         for (int i = 0; i < pages.length; i++) pages[i].setVisibility(i == p ? View.VISIBLE : View.GONE);
         updateFab();
+        refreshNow();
+        turn();
+    }
+
+    /** Marks the open tab and its part. Settings isn't one of the tabs, so none is marked while it's open. */
+    private void markTab() {
+        Menu m = nav.getMenu();
+        boolean none = page == PAGE_SETTINGS;
+        m.setGroupCheckable(0, true, !none);
+        if (!none) m.findItem(navOf(page)).setChecked(true);
+        else for (int i = 0; i < m.size(); i++) m.getItem(i).setChecked(false);
+        MaterialButtonToggleGroup shows = findViewById(R.id.sub_shows), create = findViewById(R.id.sub_create);
+        boolean inShows = page == PAGE_PARTY || page == PAGE_PLAYLIST, inCreate = page == PAGE_TEXT || page == PAGE_PICTURE;
+        shows.setVisibility(inShows ? View.VISIBLE : View.GONE);
+        create.setVisibility(inCreate ? View.VISIBLE : View.GONE);
+        marking = true;
+        if (inShows) shows.check(page == PAGE_PARTY ? R.id.sub_party : R.id.sub_playlist);
+        if (inCreate) create.check(page == PAGE_TEXT ? R.id.sub_text : drawing ? R.id.sub_draw : R.id.sub_photo);
+        marking = false;
+    }
+
+    /** The bar above the tabs: what's on the cap, with Stop and Next. */
+    private void refreshNow() {
+        boolean armed = hub.stage.armed(), testing = armed && hub.testing(), playing = hub.stage.playing();
+        String warm = hub.stage.warm(), title = hub.stage.title(), label = "On the cap now", what = "";
+        boolean stop = true, next = false;
+        if (!hub.connected) what = "";
+        else if (testing) { what = "Countdown test"; }
+        else if (playing) { what = title.isEmpty() ? "Playlist" : title; label = "Playlist"; next = true; }
+        else if (armed && hub.stage.atMillis() - System.currentTimeMillis() < Ledcap.sequenceLeadMillis()) { what = "Countdown"; stop = false; }
+        else if (!hub.now.isEmpty()) { what = hub.now; next = hub.nowShow >= 0; }
+        else if (armed && !warm.isEmpty()) { what = warm; label = "Until the countdown"; stop = false; }
+        boolean show = !what.isEmpty() && page != PAGE_SETTINGS && !typing;
+        now.setVisibility(show ? View.VISIBLE : View.GONE);
+        nowLabel.setText(label);
+        nowTitle.setText(what);
+        View s = findViewById(R.id.now_stop), n = findViewById(R.id.now_next);
+        s.setVisibility(stop ? View.VISIBLE : View.GONE);
+        n.setVisibility(next ? View.VISIBLE : View.GONE);
+        s.setEnabled(!hub.busy);
+        n.setEnabled(!hub.busy);
+    }
+
+    private void nextNow() {
+        if (hub.stage.playing()) { hub.stage.next(); return; }
+        if (listed.isEmpty()) return;
+        showParty(listed.get((listed.indexOf(hub.nowShow) + 1) % listed.size()), false);
     }
 
     /** The floating button is the page's main action: Connect first, then Send. */
-    private void updateFab() {
-        if (page == PAGE_SETTINGS) { fab.hide(); return; }
+    void updateFab() {
+        if (page == PAGE_SETTINGS || page == PAGE_COUNT) { fab.hide(); return; } // Count 27 has its own big button
         fab.show();
         if (page == PAGE_PARTY) {
             fab.setText("Surprise me");
@@ -202,6 +306,8 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
         int id = item.getItemId();
         if (id == R.id.action_connect) {
             if (hub.connected || hub.connecting) hub.disconnect(); else connect(false);
+        } else if (id == R.id.action_settings) {
+            showPage(PAGE_SETTINGS);
         } else if (id == R.id.action_choose) {
             connect(true);
         } else if (id == R.id.action_updates) {
@@ -222,7 +328,7 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
         preview = findViewById(R.id.preview);
         textLayout = findViewById(R.id.text_layout);
         text = findViewById(R.id.text);
-        text.setText(prefs.getString("lastText", "HELLO"));
+        text.setText(prefs.getString("lastText", "HAPPY NEW YEAR 2027"));
         text.setOnEditorActionListener((v, id, e) -> {
             if (id == EditorInfo.IME_ACTION_SEND) { if (hub.connected) sendText(); else connect(false); return true; }
             return false;
@@ -288,66 +394,119 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
         partyPreview = findViewById(R.id.party_preview);
         partyInfo = findViewById(R.id.party_info);
         partyName = findViewById(R.id.party_name);
-        partyAge = findViewById(R.id.party_age);
         partySearch = findViewById(R.id.party_search);
         partyName.setText(prefs.getString("partyName", ""));
-        partyAge.setText(prefs.getString("partyAge", ""));
-        TextWatcher who = watcher(() -> prefs.edit().putString("partyName", String.valueOf(partyName.getText()))
-                .putString("partyAge", String.valueOf(partyAge.getText())).apply());
-        partyName.addTextChangedListener(who);
-        partyAge.addTextChangedListener(who);
-        int n = (int) Ledcap.partyOccasions();
-        occasion = Math.min(Math.max(prefs.getInt("partyOccasion", 0), FAVOURITES), n - 1);
-        MaterialButtonToggleGroup pick = findViewById(R.id.party_occasion);
-        for (int i = 0; i <= n; i++) {
-            int o = i < n ? i : FAVOURITES;
-            MaterialButton b = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-            b.setId(View.generateViewId());
-            b.setText(o == FAVOURITES ? "★" : Ledcap.partyOccasionName(o));
-            if (o == FAVOURITES) b.setContentDescription("Favourites");
-            b.setTag(o);
-            pick.addView(b, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, o == FAVOURITES ? 0.45f : 1));
-            if (o == occasion) pick.check(b.getId());
+        partyName.addTextChangedListener(watcher(() -> prefs.edit().putString("partyName", String.valueOf(partyName.getText())).apply()));
+        partyName.setOnEditorActionListener((v, id, ev) -> { sendNamed(); return true; });
+        this.<TextInputLayout>findViewById(R.id.party_name_box).setEndIconOnClickListener(v -> sendNamed());
+        ChipGroup groups = findViewById(R.id.party_groups);
+        String[] names = Ledcap.partyGroups().split(",");
+        group = Math.min(prefs.getInt("showGroup", -2), names.length - 1);
+        for (int i = -2; i < names.length; i++) {
+            Chip c = (Chip) getLayoutInflater().inflate(R.layout.group_chip, groups, false);
+            c.setText(i == -2 ? "Best" : i == -1 ? "All" : names[i]);
+            c.setId(View.generateViewId());
+            c.setTag(i);
+            groups.addView(c);
+            if (i == group) groups.check(c.getId());
         }
-        pick.addOnButtonCheckedListener((g, id, on) -> {
-            if (!on) return;
-            occasion = (int) g.findViewById(id).getTag();
-            prefs.edit().putInt("partyOccasion", occasion).apply();
-            if (query().isEmpty()) fillParty(); else partySearch.setText("");
+        groups.setOnCheckedStateChangeListener((g, ids) -> {
+            if (ids.isEmpty()) return;
+            group = (int) g.findViewById(ids.get(0)).getTag();
+            prefs.edit().putInt("showGroup", group).apply();
+            if (query().isEmpty()) fillParty(); else showSearch(false);
         });
+        findViewById(R.id.party_more).setOnClickListener(v -> groups.check(groups.findViewWithTag(-1).getId()));
+        findViewById(R.id.party_find).setOnClickListener(v -> showSearch(findViewById(R.id.party_search_box).getVisibility() != View.VISIBLE));
         partySearch.addTextChangedListener(watcher(() -> { hub.main.removeCallbacks(search); hub.main.postDelayed(search, 150); }));
         fillParty();
         if (hub.partyShow != null) partyPreview.play(hub.partyShow);
-        else partyPreview.show(new byte[hub.panelW * hub.panelH * 4], hub.panelW, hub.panelH);
+        ((View) partyPreview.getParent()).setVisibility(hub.partyShow != null ? View.VISIBLE : View.GONE); // no empty screen before the first show
     }
 
     private String query() { return String.valueOf(partySearch.getText()).trim(); }
 
-    /** The shows to list: search results, favourites, or the chosen occasion. */
-    private List<Integer> shows() {
-        List<Integer> l = new ArrayList<>();
-        if (!query().isEmpty()) {
-            for (String s : Ledcap.partyFind(query()).split(",")) if (!s.isEmpty()) l.add(Integer.parseInt(s));
-        } else if (occasion == FAVOURITES) {
-            for (String id : hub.favourites()) if (Ledcap.partyIndex(id) >= 0) l.add((int) Ledcap.partyIndex(id));
-        } else {
-            for (int i = 0; i < Ledcap.partyCount(); i++) if (Ledcap.partyOccasion(i) == occasion) l.add(i);
+    private void searchBox(boolean on) {
+        findViewById(R.id.party_search_box).setVisibility(on ? View.VISIBLE : View.GONE);
+        MaterialButton b = findViewById(R.id.party_find);
+        b.setIconResource(on ? R.drawable.ic_close : R.drawable.ic_search);
+        b.setContentDescription(on ? "Close search" : "Search shows");
+    }
+
+    private void showSearch(boolean on) {
+        searchBox(on);
+        if (on) keyboard(partySearch, true);
+        else {
+            keyboard(partySearch, false);
+            partySearch.setText("");
+            fillParty();
         }
+    }
+
+    private void keyboard(View v, boolean on) {
+        android.view.inputmethod.InputMethodManager m = getSystemService(android.view.inputmethod.InputMethodManager.class);
+        if (on) { v.requestFocus(); v.post(() -> m.showSoftInput(v, 0)); }
+        else { m.hideSoftInputFromWindow(v.getWindowToken(), 0); v.clearFocus(); }
+    }
+
+    private static List<Integer> numbers(String ids) {
+        List<Integer> l = new ArrayList<>();
+        for (String id : ids.split(",")) if (Ledcap.partyIndex(id) >= 0) l.add((int) Ledcap.partyIndex(id));
         return l;
     }
 
     private void fillParty() {
-        GridLayout anims = findViewById(R.id.party_anims), banners = findViewById(R.id.party_banners);
-        anims.removeAllViews();
-        banners.removeAllViews();
-        List<Integer> shows = shows();
+        LinearLayout box = findViewById(R.id.party_list);
+        box.removeAllViews();
+        clips.clear();
+        listed.clear();
         Set<String> fav = hub.favourites();
+        String[] names = Ledcap.partyGroups().split(",");
+        boolean searching = !query().isEmpty();
+        if (searching) {
+            searchBox(true); // also when Android brings the text back after a dark mode change
+            List<Integer> l = new ArrayList<>();
+            for (String s : Ledcap.partyFind(query()).split(",")) if (!s.isEmpty()) l.add(Integer.parseInt(s));
+            section(box, "", l, fav);
+        } else if (group >= 0) {
+            List<Integer> l = numbers(Ledcap.partyGroup(group));
+            l.sort((a, b) -> Boolean.compare(fav.contains(Ledcap.partyID(b)), fav.contains(Ledcap.partyID(a)))); // favourites first
+            section(box, "", l, fav);
+        } else {
+            section(box, "★ Favourites", numbers(String.join(",", fav)), fav);
+            for (int i = group == -2 ? -1 : 0; i < (group == -2 ? 0 : names.length); i++) {
+                List<Integer> l = numbers(Ledcap.partyGroup(i));
+                l.removeAll(listed); // they're under Favourites already
+                section(box, i < 0 ? "Best of 2027" : names[i], l, fav);
+            }
+        }
+        MaterialButton more = findViewById(R.id.party_more);
+        more.setVisibility(!searching && group == -2 ? View.VISIBLE : View.GONE);
+        more.setText("See all " + Ledcap.partyCount());
+        TextView empty = findViewById(R.id.party_empty);
+        empty.setVisibility(listed.isEmpty() ? View.VISIBLE : View.GONE);
+        empty.setText("No show matches “" + query() + "”.");
+        turn();
+    }
+
+    /** Adds a title and a grid of shows. */
+    private void section(LinearLayout box, String name, List<Integer> shows, Set<String> fav) {
+        if (shows.isEmpty()) return;
+        listed.addAll(shows);
+        if (!name.isEmpty()) {
+            TextView t = (TextView) getLayoutInflater().inflate(R.layout.section_title, box, false);
+            t.setText(name);
+            box.addView(t);
+        }
+        GridLayout g = new GridLayout(this);
+        g.setColumnCount(2);
+        box.addView(g);
         for (int i : shows) {
-            GridLayout g = Ledcap.partyIsBanner(i) ? banners : anims;
             View tile = getLayoutInflater().inflate(R.layout.party_tile, g, false);
             tile.<TextView>findViewById(R.id.tile_title).setText(Ledcap.partyIcon(i) + " " + Ledcap.partyTitle(i));
-            ImageView pic = tile.findViewById(R.id.tile_thumb);
-            hub.thumb(i, (k, bm) -> pic.setImageBitmap(bm));
+            ClipView pic = tile.findViewById(R.id.tile_thumb);
+            clips.add(pic);
+            hub.clip(i, pic::set);
             MaterialButton star = tile.findViewById(R.id.tile_star);
             String id = Ledcap.partyID(i), title = Ledcap.partyTitle(i);
             setStar(star, title, fav.contains(id));
@@ -356,29 +515,29 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
                 boolean on = !f.remove(id);
                 if (on) f.add(id);
                 hub.saveStrings("favourites", f);
-                if (occasion == FAVOURITES && query().isEmpty()) fillParty(); else setStar(star, title, on);
+                if (query().isEmpty()) fillParty(); else setStar(star, title, on);
             });
-            tile.setOnClickListener(v -> showParty(i));
+            tile.setOnClickListener(v -> pickParty(i));
             GridLayout.LayoutParams lp = new GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f));
             lp.width = 0;
             lp.setMargins(dp(4), dp(4), dp(4), dp(4));
             g.addView(tile, lp);
         }
-        for (GridLayout g : new GridLayout[]{anims, banners}) {
-            if (g.getChildCount() % 2 == 1) { // keep a lone tile half width
-                GridLayout.LayoutParams lp = new GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f));
-                lp.width = 0;
-                lp.setMargins(dp(4), 0, dp(4), 0);
-                g.addView(new View(this), lp);
-            }
+        if (shows.size() % 2 == 1) { // keep a lone tile half width
+            GridLayout.LayoutParams lp = new GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f));
+            lp.width = 0;
+            lp.setMargins(dp(4), 0, dp(4), 0);
+            g.addView(new View(this), lp);
         }
-        int a = anims.getChildCount() > 0 ? View.VISIBLE : View.GONE, b = banners.getChildCount() > 0 ? View.VISIBLE : View.GONE;
-        findViewById(R.id.party_anims_title).setVisibility(a);
-        findViewById(R.id.party_banners_title).setVisibility(b);
-        findViewById(R.id.party_banners_note).setVisibility(b);
-        TextView empty = findViewById(R.id.party_empty);
-        empty.setVisibility(shows.isEmpty() ? View.VISIBLE : View.GONE);
-        empty.setText(query().isEmpty() ? "No favourites yet. Tap the star on a show to keep it here." : "No show matches “" + query() + "”.");
+    }
+
+    /** Moves the pictures on the Shows page while it's open. */
+    private void turn() {
+        hub.main.removeCallbacks(turner);
+        if (!started || page != PAGE_PARTY || !android.animation.ValueAnimator.areAnimatorsEnabled()) return;
+        turn++;
+        for (ClipView c : clips) c.turn(turn);
+        hub.main.postDelayed(turner, 150);
     }
 
     private static void setStar(MaterialButton b, String title, boolean on) {
@@ -394,10 +553,7 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
         dropdown(findViewById(R.id.fit), FITS, fitIdx, i -> { fitIdx = i; renderPicture(); });
         picEffectMenu = findViewById(R.id.pic_effect);
 
-        MaterialButtonToggleGroup mode = findViewById(R.id.pic_mode);
-        mode.addOnButtonCheckedListener((g, id, on) -> { if (on) setDrawing(id == R.id.mode_draw); });
         drawing = prefs.getBoolean("drawing", false);
-        mode.check(drawing ? R.id.mode_draw : R.id.mode_photo);
         setDrawing(drawing);
         if (hub.picBytes != null || hub.pictureError != null) { renderPicture(); pictureChanged(); }
         else picPreview.show(new byte[hub.panelW * hub.panelH * 4], hub.panelW, hub.panelH);
@@ -470,11 +626,15 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
 
     @Override protected void onStart() {
         super.onStart();
-        playlist.start();
+        count.start();
+        started = true;
+        turn();
     }
 
     @Override protected void onStop() {
-        playlist.stop();
+        count.stop();
+        started = false;
+        hub.main.removeCallbacks(turner);
         flushPanel();
         hub.saveDraft();
         prefs.edit().putString("lastText", String.valueOf(text.getText())).putString("colorName", color)
@@ -578,11 +738,14 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
             renderPicture();
             fillParty();
             draw.update();
+            count.preview();
         }
         if (hub.partyInfo != null) partyInfo.setText(hub.partyInfo);
         updateEffects();
         updateFab();
         playlist.refresh();
+        count.refresh();
+        refreshNow();
     }
 
     // ------------------------------------------------------------------ message
@@ -593,6 +756,7 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
         renderPicture();
         fillParty();
         draw.update();
+        count.preview();
     }
 
     /** Applies a panel size that was typed just now. */
@@ -638,7 +802,7 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
         final Image img;
         try { img = m.render(hub.panelH, hub.panelW); } catch (Exception e) { message(e.getMessage()); return; }
         int len = m.text.codePointCount(0, m.text.length()), sp = hub.speed(), w = hub.panelW;
-        hub.send((c, p) -> c.sendText(img, len, m.effect, w, sp, p), told("Sent to the cap"));
+        hub.send("Message: " + m.text.trim(), -1, (c, p) -> c.sendText(img, len, m.effect, w, sp, p), told("Sent to the cap"));
     }
 
     private Hub.Done told(String done) { return err -> hub.message(err == null ? done : "Failed: " + err); }
@@ -702,12 +866,32 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
     // ------------------------------------------------------------------ party shows
 
     private void surprise() {
-        List<Integer> l = shows();
-        if (l.isEmpty()) { message("There's nothing here to pick from."); return; }
-        showParty(l.get((int) (Math.random() * l.size())));
+        if (listed.isEmpty()) { message("There's nothing here to pick from."); return; }
+        showParty(listed.get((int) (Math.random() * listed.size())), true);
     }
 
-    private void showParty(int i) {
+    /** A tap on a show. One with a place for a name asks for it first. */
+    private void pickParty(int i) {
+        boolean uses = Ledcap.partyUsesName(Ledcap.partyID(i));
+        findViewById(R.id.party_name_box).setVisibility(uses ? View.VISIBLE : View.GONE);
+        named = uses ? i : -1;
+        if (uses && String.valueOf(partyName.getText()).trim().isEmpty()) {
+            partyInfo.setText(hub.partyInfo = "Type a name, then send. It also works without one.");
+            top();
+            keyboard(partyName, true);
+            return;
+        }
+        showParty(i, true);
+    }
+
+    private void sendNamed() {
+        keyboard(partyName, false);
+        if (named >= 0) showParty(named, true);
+    }
+
+    private void top() { this.<androidx.core.widget.NestedScrollView>findViewById(R.id.page_party).smoothScrollTo(0, 0); }
+
+    private void showParty(int i, boolean scroll) {
         String title = Ledcap.partyTitle(i);
         final Show show;
         try {
@@ -717,8 +901,9 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
             return;
         }
         hub.partyShow = show;
+        ((View) partyPreview.getParent()).setVisibility(View.VISIBLE);
         partyPreview.play(show);
-        this.<androidx.core.widget.NestedScrollView>findViewById(R.id.page_party).smoothScrollTo(0, 0);
+        if (scroll) top();
         if (!hub.connected) {
             partyInfo.setText(hub.partyInfo = title + ": preview only. Connect the cap to show it.");
             return;
@@ -726,7 +911,7 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
         if (hub.busy) { message("Still sending the last one…"); return; }
         hub.partyInfo = "Sending " + title + "…";
         int sp = hub.speed();
-        hub.send((c, p) -> c.sendShow(show, sp, p), err -> hub.partyInfo = err == null ? title + " is on the cap ✓" : title + " failed: " + err);
+        hub.send(title, i, (c, p) -> c.sendShow(show, sp, p), err -> hub.partyInfo = err == null ? title + " is on the cap ✓" : title + " failed: " + err);
     }
 
     // ------------------------------------------------------------------ picture
@@ -754,14 +939,14 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
         if (i != null && Intent.ACTION_SEND.equals(i.getAction()) && i.getType() != null && i.getType().startsWith("image/")) {
             Uri u = IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri.class);
             if (u != null) {
-                nav.setSelectedItemId(R.id.nav_picture);
                 loadPicture(u);
+                showPage(PAGE_PICTURE);
             }
         }
     }
 
     private void loadPicture(Uri uri) {
-        this.<MaterialButtonToggleGroup>findViewById(R.id.pic_mode).check(R.id.mode_photo);
+        setDrawing(false);
         hub.loadPicture(uri, fitIdx);
     }
 
@@ -796,13 +981,13 @@ public class MainActivity extends AppCompatActivity implements Hub.Ui {
         if (p == null) { message("Choose a picture first."); return; }
         String mode = picEffect;
         int sp = hub.speed();
-        hub.send((c, pr) -> c.sendPicture(p, mode, sp, pr), told("Picture sent"));
+        hub.send("Your picture", -1, (c, pr) -> c.sendPicture(p, mode, sp, pr), told("Picture sent"));
     }
 
     private void sendDrawing() {
         Show s = draw.show();
         int sp = hub.speed();
-        hub.send((c, pr) -> c.sendShow(s, sp, pr), told("Drawing sent"));
+        hub.send("Your drawing", -1, (c, pr) -> c.sendShow(s, sp, pr), told("Drawing sent"));
     }
 
     // ------------------------------------------------------------------ log

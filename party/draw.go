@@ -219,15 +219,6 @@ func bigText(s string, h int, size float64) protocol.Frame444 {
 	return f
 }
 
-// fitText renders s at height h, shrinking the font until it is at most maxW wide.
-func fitText(s string, h, maxW int) protocol.Frame444 {
-	f := bigText(s, h, 0)
-	for size := float64(h) * 0.9; f.W > maxW && size > 6; size -= 1 {
-		f = bigText(s, h, size)
-	}
-	return f
-}
-
 // paste draws a text mask at x, colouring the white parts with colour(x).
 func (c *canvas) paste(t protocol.Frame444, x0, y0 int, colour func(x int) rgb) {
 	for y := 0; y < t.H; y++ {
@@ -248,23 +239,6 @@ func (c *canvas) paste(t protocol.Frame444, x0, y0 int, colour func(x int) rgb) 
 // --- shared sprites (designed for 16-high panels; scaled up on taller ones) ---
 
 var (
-	cakeArt = sprite{
-		"...W....W....W..",
-		"...R....L....G..",
-		"...R....L....G..",
-		"...R....L....G..",
-		".WWWWWWWWWWWWWW.",
-		".WPWWWPWWPWWWPW.",
-		".PPPPPPPPPPPPPP.",
-		".PYPPPLPPPGPPYP.",
-		".PPPPPPPPPPPPPP.",
-		".BBBBBBBBBBBBBB.",
-		".BWBBBBWBBBBBWB.",
-		".BBBBBBBBBBBBBB.",
-		"KKKKKKKKKKKKKKKK",
-	}
-	candleX = []int{3, 8, 13} // flames sit above these columns
-
 	balloonArt = sprite{
 		"..XXX..",
 		".XXXXX.",
@@ -277,16 +251,6 @@ var (
 		"...W...",
 		"..W....",
 		"...W...",
-	}
-	heartBig = sprite{
-		".XXX.XXX.",
-		"XXXXXXXXX",
-		"XWXXXXXXX",
-		"XXXXXXXXX",
-		".XXXXXXX.",
-		"..XXXXX..",
-		"...XXX...",
-		"....X....",
 	}
 	heartSmall = sprite{
 		".X.X.",
@@ -328,19 +292,6 @@ var (
 		".XXXXYYXXXX.",
 		".XXXXYYXXXX.",
 		".XXXXYYXXXX.",
-	}
-	cupcakeArt = sprite{
-		"....R.....",
-		"...WWW....",
-		"..WWWWWW..",
-		".WWYWWPWW.",
-		"WWWWWWWWWW",
-		"WPWWLWWYWW",
-		".LLLLLLLL.",
-		".LCLCLCLL.",
-		"..LLLLLL..",
-		"..LCLCLL..",
-		"..LLLLLL..",
 	}
 	popperArt = sprite{
 		"......YY",

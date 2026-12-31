@@ -28,8 +28,8 @@ func (u *ui) buildMenu() {
 	settings := item("Settings…", cmdKey(fyne.KeyComma, 0), u.showSettings)
 
 	file := fyne.NewMenu("File",
-		item("Save Message", cmdKey(fyne.KeyS, 0), func() { u.showPage(0); u.saveMessage() }),
-		item("Open Picture…", cmdKey(fyne.KeyO, 0), func() { u.showPage(2); u.choosePicture() }),
+		item("Save Message", cmdKey(fyne.KeyS, 0), func() { u.showPage(messageTitle); u.saveMessage() }),
+		item("Open Picture…", cmdKey(fyne.KeyO, 0), func() { u.showPage(pictureTitle); u.choosePicture() }),
 		fyne.NewMenuItemSeparator(),
 		item("Send to Cap", cmdKey(fyne.KeyReturn, 0), u.sendCurrent),
 		fyne.NewMenuItemSeparator(),
@@ -52,7 +52,7 @@ func (u *ui) buildMenu() {
 	keys := []fyne.KeyName{fyne.Key1, fyne.Key2, fyne.Key3, fyne.Key4, fyne.Key5, fyne.Key6, fyne.Key7, fyne.Key8}
 	var views []*fyne.MenuItem
 	for i, p := range u.pages {
-		views = append(views, item(p.title, cmdKey(keys[i], 0), func() { u.showPage(i) }))
+		views = append(views, item(p.title, cmdKey(keys[i], 0), func() { u.showPage(p.title) }))
 	}
 	views = append(views, fyne.NewMenuItemSeparator(),
 		item("Bluetooth Log", cmdKey(fyne.KeyL, fyne.KeyModifierAlt), u.showLog))
@@ -82,20 +82,21 @@ func (u *ui) setMenuConnected(on bool) {
 
 // sendCurrent sends whatever the visible page sends.
 func (u *ui) sendCurrent() {
-	switch u.prefs.IntWithFallback("page", 0) {
-	case 1:
+	switch u.page {
+	case showsTitle:
 		if u.party.last != nil {
 			u.showParty(*u.party.last)
 		}
-	case 2:
+	case pictureTitle:
 		u.sendPicture()
-	case 3:
+	case drawTitle:
 		u.sendDrawing()
-	case 4, 5, 7: // these have their own buttons
-	default:
-		u.showPage(0)
+	case messageTitle:
 		u.send()
-	}
+	case savedTitle, displayTitle: // nothing to send here, so send the message
+		u.showPage(messageTitle)
+		u.send()
+	} // Count 27 and Playlist have their own buttons
 }
 
 func (u *ui) editShortcut(s fyne.Shortcut) {
@@ -116,8 +117,9 @@ func (u *ui) showAbout() {
 func (u *ui) showHelp() {
 	dialog.ShowInformation("LED Cap Help", strings.Join([]string{
 		"1. Close the CoolLED1248 app on your phone and switch the cap on.",
-		"2. Click Connect in the toolbar (⌘K).",
-		"3. Type a message and press Return, or pick a Party show or a picture.",
+		"2. LED Cap connects by itself. If not, click Connect in the toolbar (⌘K).",
+		"3. On Count 27, click Start for Midnight. ▶ on a countdown tests it now.",
+		"4. Shows has the New Year shows. Create has your messages, pictures and drawings.",
 		"",
 		"Panel size and protocol are in LED Cap → Settings… (⌘,).",
 		"If the cap goes out of range, LED Cap reconnects by itself.",

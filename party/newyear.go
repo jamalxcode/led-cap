@@ -15,37 +15,37 @@ const (
 var gold = rgb{255, 170, 0}
 
 var newYearPresets = []Preset{
-	{"nycountdown", "🔟", "Countdown 10…1", false, NewYear, nyCountdownShow},
-	{"nyflip", "🔄", oldYear + " rolls to " + newYear, false, NewYear, nyFlipShow},
-	{"nyball", "🔮", "Midnight ball drop", false, NewYear, nyBallShow},
-	{"nyclock", "🕛", "Clock strikes 12", false, NewYear, nyClockShow},
-	{"nyfireworks", "🎆", newYear + " fireworks", false, NewYear, nyFireworksShow},
-	{"nyskyline", "🏙️", "City skyline", false, NewYear, nySkylineShow},
-	{"nytoast", "🥂", "Clinking glasses", false, NewYear, nyToastShow},
-	{"nycork", "🍾", "Popping bottle", false, NewYear, nyCorkShow},
-	{"nyfizz", "🫧", "Golden fizz", false, NewYear, nyFizzShow},
-	{"nygold", "✨", "Gold glitter " + newYear, false, NewYear, nyGoldShow},
-	{"nyneon", "💡", "Neon sign " + newYear, false, NewYear, nyNeonShow},
-	{"nyconfetti", "🎊", "Confetti " + newYear, false, NewYear, nyConfettiShow},
-	{"nyhourglass", "⏳", "Hourglass", false, NewYear, nyHourglassShow},
-	{"nycalendar", "📅", "Calendar page", false, NewYear, nyCalendarShow},
-	{"nyloading", "🔋", "Loading " + newYear, false, NewYear, nyLoadingShow},
-	{"nyrocket", "🚀", "Rocket to " + newYear, false, NewYear, nyRocketShow},
-	{"nydisco", "🪩", "Disco ball", false, NewYear, nyDiscoShow},
-	{"nyballoons", "🎈", newYear + " balloons", false, NewYear, nyBalloonsShow},
-	{"nyblower", "🥳", "Party blower", false, NewYear, nyBlowerShow},
-	{"nysunrise", "🌅", "First sunrise", false, NewYear, nySunriseShow},
+	{"nycountdown", "🔟", "Countdown 10…1", false, nyCountdownShow},
+	{"nyflip", "🔄", oldYear + " rolls to " + newYear, false, nyFlipShow},
+	{"nyball", "🔮", "Midnight ball drop", false, nyBallShow},
+	{"nyclock", "🕛", "Clock strikes 12", false, nyClockShow},
+	{"nyfireworks", "🎆", newYear + " fireworks", false, nyFireworksShow},
+	{"nyskyline", "🏙️", "City skyline", false, nySkylineShow},
+	{"nytoast", "🥂", "Clinking glasses", false, nyToastShow},
+	{"nycork", "🍾", "Popping bottle", false, nyCorkShow},
+	{"nyfizz", "🫧", "Golden fizz", false, nyFizzShow},
+	{"nygold", "✨", "Gold glitter " + newYear, false, nyGoldShow},
+	{"nyneon", "💡", "Neon sign " + newYear, false, nyNeonShow},
+	{"nyconfetti", "🎊", "Confetti " + newYear, false, nyConfettiShow},
+	{"nyhourglass", "⏳", "Hourglass", false, nyHourglassShow},
+	{"nycalendar", "📅", "Calendar page", false, nyCalendarShow},
+	{"nyloading", "🔋", "Loading " + newYear, false, nyLoadingShow},
+	{"nyrocket", "🚀", "Rocket to " + newYear, false, nyRocketShow},
+	{"nydisco", "🪩", "Disco ball", false, nyDiscoShow},
+	{"nyballoons", "🎈", newYear + " balloons", false, nyBalloonsShow},
+	{"nyblower", "🥳", "Party blower", false, nyBlowerShow},
+	{"nysunrise", "🌅", "First sunrise", false, nySunriseShow},
 
-	{"nyhappy", "🎉", "Happy New Year " + newYear, true, NewYear, nyHappyBanner},
-	{"nyname", "💌", "Happy New Year + name", true, NewYear, nyNameBanner},
-	{"nybye", "👋", "Bye " + oldYear + ", hello " + newYear, true, NewYear, nyByeBanner},
-	{"nycheers", "🥂", "Cheers to " + newYear, true, NewYear, nyCheersBanner},
-	{"nymyyear", "👑", newYear + " is my year", true, NewYear, nyMyYearBanner},
-	{"nylanguages", "🌍", "New Year in 5 languages", true, NewYear, nyLanguagesBanner},
-	{"nyresolution", "🍰", "Resolution: more cake", true, NewYear, nyResolutionBanner},
-	{"nyupdate", "💾", newYear + " installed", true, NewYear, nyUpdateBanner},
-	{"nykiss", "💋", "Midnight kiss", true, NewYear, nyKissBanner},
-	{"nyrock", "🎸", "Let's rock " + newYear, true, NewYear, nyRockBanner},
+	{"nyhappy", "🎉", "Happy New Year " + newYear, true, nyHappyBanner},
+	{"nyname", "💌", "Happy New Year + name", true, nyNameBanner},
+	{"nybye", "👋", "Bye " + oldYear + ", hello " + newYear, true, nyByeBanner},
+	{"nycheers", "🥂", "Cheers to " + newYear, true, nyCheersBanner},
+	{"nymyyear", "👑", newYear + " is my year", true, nyMyYearBanner},
+	{"nylanguages", "🌍", "New Year in 5 languages", true, nyLanguagesBanner},
+	{"nyresolution", "🥳", "Resolution: more parties", true, nyResolutionBanner},
+	{"nyupdate", "💾", newYear + " installed", true, nyUpdateBanner},
+	{"nykiss", "💋", "Midnight kiss", true, nyKissBanner},
+	{"nyrock", "🎸", "Let's rock " + newYear, true, nyRockBanner},
 }
 
 var (
@@ -830,7 +830,7 @@ func nyLanguagesBanner(p Params) Show {
 }
 
 func nyResolutionBanner(p Params) Show {
-	return newBanner(p).text("MY "+newYear+" RESOLUTION:", solid4(cyan)).text("MORE CAKE!", solid4(pink)).cake().show(nil)
+	return newBanner(p).text("MY "+newYear+" RESOLUTION:", solid4(cyan)).text("MORE PARTIES!", solid4(pink)).art(fluteArt, black).show(nil)
 }
 
 func nyUpdateBanner(p Params) Show {

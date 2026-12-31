@@ -47,6 +47,9 @@ func (u *ui) buildPlaylistPage() fyne.CanvasObject {
 	p := &u.list
 	p.playing = -1
 	json.Unmarshal([]byte(u.prefs.String("playlist")), &p.items)
+	p.items = slices.DeleteFunc(p.items, func(it playItem) bool { // shows from before 1.9 that are gone
+		return it.Party != "" && !slices.ContainsFunc(party.Presets, func(pr party.Preset) bool { return pr.ID == it.Party })
+	})
 	p.info = caption("Keep LED Cap open and the cap in range. The Mac stays awake while it plays.")
 	p.empty = caption("Nothing here yet. Click Add… to choose shows, saved messages and drawings.")
 	p.list = widget.NewList(
@@ -218,6 +221,7 @@ func (u *ui) stageChanged(st stage.State) {
 	}
 	p.list.Refresh()
 	u.clockChanged(st)
+	u.syncNow()
 }
 
 type choice struct {
@@ -247,7 +251,7 @@ func (u *ui) choices(query string) []choice {
 		return 0
 	})
 	for _, pr := range shows {
-		t := pr.Title + "  ·  " + party.Occasions[pr.Occasion]
+		t := pr.Title
 		if slices.Contains(u.party.favs, pr.ID) {
 			t = "★ " + t
 		}
@@ -265,7 +269,7 @@ func (u *ui) addToPlaylist() {
 	count := caption("Nothing chosen")
 	list := widget.NewList(
 		func() int { return len(all) },
-		func() fyne.CanvasObject { return widget.NewCheck("Happy Birthday + name  ·  New Year 2027", nil) },
+		func() fyne.CanvasObject { return widget.NewCheck("Message: Happy New Year to everyone here", nil) },
 		func(i widget.ListItemID, o fyne.CanvasObject) {
 			c, it := o.(*widget.Check), all[i].item
 			c.OnChanged = nil

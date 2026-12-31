@@ -2,6 +2,7 @@ package main
 
 import (
 	"image/color"
+	"slices"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -134,27 +135,75 @@ type nav struct {
 	page  fyne.CanvasObject
 }
 
-// sidebar is a source list: selecting an entry shows its page.
-func (u *ui) sidebar(items []nav, content *fyne.Container) (fyne.CanvasObject, *widget.List) {
+// area is one sidebar entry. Its pages have a row of buttons to switch between them.
+type area struct {
+	title string
+	icon  fyne.Resource
+	pages []string // titles
+	last  string   // the page to come back to
+}
+
+var shortTitles = map[string]string{showsTitle: "Shows", savedTitle: "Saved"}
+
+// sidebar is a source list: selecting an entry shows the page last used there.
+func (u *ui) sidebar() (fyne.CanvasObject, *widget.List) {
 	list := widget.NewList(
-		func() int { return len(items) },
+		func() int { return len(u.areas) },
 		func() fyne.CanvasObject {
-			return container.NewHBox(widget.NewIcon(theme.HomeIcon()), widget.NewLabel("Birthday Party"))
+			return container.NewHBox(widget.NewIcon(theme.HomeIcon()), widget.NewLabel("New Year Shows"))
 		},
 		func(i widget.ListItemID, o fyne.CanvasObject) {
 			c := o.(*fyne.Container)
-			c.Objects[0].(*widget.Icon).SetResource(items[i].icon)
-			c.Objects[1].(*widget.Label).SetText(items[i].title)
+			c.Objects[0].(*widget.Icon).SetResource(u.areas[i].icon)
+			c.Objects[1].(*widget.Label).SetText(u.areas[i].title)
 		})
 	list.HideSeparators = true
 	list.OnSelected = func(i widget.ListItemID) {
-		content.Objects = []fyne.CanvasObject{items[i].page}
-		content.Refresh()
-		u.prefs.SetInt("page", i)
+		if u.areas[i].last != u.page {
+			u.turnTo(u.areas[i], u.areas[i].last)
+		}
 	}
 	box := container.NewStack(newFill(sidebarColor, 0),
 		container.New(layout.NewCustomPaddedLayout(10, 10, 8, 8), list))
 	return box, list
+}
+
+// turnTo puts a page on screen.
+func (u *ui) turnTo(a *area, title string) {
+	i := slices.IndexFunc(u.pages, func(p nav) bool { return p.title == title })
+	if i < 0 {
+		return
+	}
+	a.last, u.page = title, title
+	page := u.pages[i].page
+	if len(a.pages) > 1 {
+		names := make([]string, len(a.pages))
+		for k, p := range a.pages {
+			names[k] = p
+			if s := shortTitles[p]; s != "" {
+				names[k] = s
+			}
+		}
+		row := segments(names, slices.Index(a.pages, title), func(k int) { u.showPage(a.pages[k]) })
+		page = container.NewBorder(container.New(layout.NewCustomPaddedLayout(12, 0, 24, 24), container.NewCenter(row)), nil, nil, nil, page)
+	}
+	u.content.Objects = []fyne.CanvasObject{page}
+	u.content.Refresh()
+	u.clockShown(title == countTitle)
+	u.showsShown(title == showsTitle)
+}
+
+// segments is a row of buttons with one chosen.
+func segments(names []string, on int, pick func(int)) *fyne.Container {
+	row := container.NewHBox()
+	for i, n := range names {
+		b := widget.NewButton(n, func() { pick(i) })
+		if i == on {
+			b.Importance = widget.HighImportance
+		}
+		row.Add(b)
+	}
+	return row
 }
 
 // sidebarLayout keeps the sidebar a fixed width and full height.

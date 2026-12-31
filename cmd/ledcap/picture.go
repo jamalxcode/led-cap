@@ -141,7 +141,7 @@ func (u *ui) sendPicture() {
 	mode := modeValues[p.modeSel.Selected]
 	frames, delays := p.frames, p.delays
 	speed := byte(u.speed.Value)
-	u.upload("Picture", p.sendBtn, func(prog func(i, n int)) error {
+	u.upload("Picture", "Picture", p.sendBtn, func(prog func(i, n int)) error {
 		return c.SendPicture(frames, delays, mode, speed, prog)
 	})
 }

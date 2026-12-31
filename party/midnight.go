@@ -3,6 +3,7 @@ package party
 import (
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/jamalxcode/led-cap/protocol"
@@ -46,18 +47,15 @@ var Sequences = []Sequence{
 		djLead, djMidnight, []clip{{10, "nydisco"}, {22, "nydancers"}, {34, "nydj"}, {45, "nyrock"}}},
 }
 
-// warmUps play while a sequence waits for its time. None of them gives away the new year.
-var warmUps = []string{"nyskyline", "nydisco", "nylanterns", "nydancers", "nyblower",
-	"fireworks", "confetti", "stars", "rainbow", "music", "bubbles", "lights", "hearts"}
+// quietShows are listed shows that also play while a sequence waits. None gives away the new year.
+var quietShows = []string{"nyskyline", "nydisco", "nylanterns", "nydancers", "nyblower"}
 
 // WarmUps lists the shows that play until a sequence starts.
 func WarmUps() []Preset {
-	var out []Preset
-	for _, id := range warmUps {
-		for _, p := range Presets {
-			if p.ID == id {
-				out = append(out, p)
-			}
+	out := slices.Clone(fillers)
+	for _, p := range Presets {
+		if slices.Contains(quietShows, p.ID) {
+			out = append(out, p)
 		}
 	}
 	return out

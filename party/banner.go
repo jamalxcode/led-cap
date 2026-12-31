@@ -24,13 +24,6 @@ func (b *banner) art(sp sprite, col rgb) *banner {
 	return b
 }
 
-func (b *banner) cake() *banner {
-	c := newCanvas(cakeArt.w()*b.sc, b.h)
-	drawCake(c, c.w/2, b.sc, 0, true, 0)
-	b.parts = append(b.parts, c.frame())
-	return b
-}
-
 // text adds words; colour gets the x position inside this text.
 func (b *banner) text(s string, colour func(x int) rgb) *banner {
 	t := bigText(s, b.h, 0)
@@ -94,75 +87,4 @@ func sprinkle(c *canvas, every int, cols []rgb, seed rng) {
 			c.set(x, y, cols[r.n(len(cols))])
 		}
 	}
-}
-
-func hbdBanner(p Params) Show {
-	msg := "HAPPY BIRTHDAY!"
-	if p.Name != "" {
-		msg = "HAPPY BIRTHDAY " + p.Name + "!"
-	}
-	return newBanner(p).cake().text(msg, rainbowX).cake().show(nil)
-}
-
-func turningBanner(p Params) Show {
-	var msg string
-	switch {
-	case p.Name != "" && p.Age != "":
-		msg = p.Name + " IS " + p.Age + "!"
-	case p.Age != "":
-		msg = "I'M " + p.Age + " TODAY!"
-	case p.Name != "":
-		msg = "IT'S " + p.Name + "'S BIRTHDAY!"
-	default:
-		msg = "IT'S MY BIRTHDAY!"
-	}
-	return newBanner(p).art(balloonArt, red).art(balloonArt, yellow).
-		words(msg, cyan, yellow, magenta, green).
-		art(balloonArt, blue).art(balloonArt, magenta).show(nil)
-}
-
-func wishBanner(p Params) Show {
-	return newBanner(p).art(starArt, yellow).text("MAKE A WISH", func(x int) rgb {
-		if (x/3)%5 == 0 {
-			return white
-		}
-		return yellow
-	}).art(starArt, yellow).show(func(c *canvas) {
-		sprinkle(c, 18, []rgb{white, dim(white, 0.5), yellow}, 41)
-	})
-}
-
-func partyBanner(p Params) Show {
-	return newBanner(p).art(popperArt, black).words("LET'S PARTY!", magenta, cyan).art(popperArt, black).
-		show(func(c *canvas) { sprinkle(c, 9, bright, 43) })
-}
-
-func hoorayBanner(p Params) Show {
-	return newBanner(p).text("HIP", solid4(red)).art(starArt, yellow).
-		text("HIP", solid4(green)).art(starArt, yellow).
-		text("HOORAY!", rainbowX).show(nil)
-}
-
-func royalBanner(p Params) Show {
-	msg := "BIRTHDAY ROYALTY"
-	if p.Name != "" {
-		msg = "ALL HAIL " + p.Name + "!"
-	}
-	return newBanner(p).art(crownArt, black).text(msg, func(x int) rgb {
-		if (x/24)%2 == 0 {
-			return yellow
-		}
-		return purple
-	}).art(crownArt, black).show(func(c *canvas) {
-		sprinkle(c, 30, []rgb{yellow, white}, 47)
-	})
-}
-
-func cakeTimeBanner(p Params) Show {
-	return newBanner(p).art(cupcakeArt, black).text("CAKE TIME!", solid4(pink)).art(cupcakeArt, black).show(nil)
-}
-
-func thanksBanner(p Params) Show {
-	return newBanner(p).art(heartBig, red).words("THANKS FOR COMING", pink, white, pink).art(heartBig, red).
-		show(func(c *canvas) { sprinkle(c, 40, []rgb{pink, red}, 53) })
 }

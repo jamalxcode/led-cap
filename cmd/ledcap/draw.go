@@ -313,15 +313,15 @@ func (u *ui) sendDrawing() {
 	u.stage.Stop()
 	u.saveDraft()
 	s := u.draw.ed.Drawing().Show(w, h)
-	u.upload("Drawing", u.draw.sendBtn, func(prog func(i, n int)) error { return s.Send(c.Session, w, 128, prog) })
+	u.upload("Drawing", "Drawing", u.draw.sendBtn, func(prog func(i, n int)) error { return s.Send(c.Session, w, 128, prog) })
 }
 
 // panelChanged refits everything drawn for the panel's size.
 func (u *ui) panelChanged() {
 	u.refreshPreview()
 	u.renderPicture()
-	if u.clock.show != nil {
-		u.previewStyle()
+	if u.clock.players != nil {
+		u.previewClock()
 	}
 	h, w, err := u.panel()
 	if d := &u.draw; err == nil && d.ed != nil && (d.ed.Frame().W != w || d.ed.Frame().H != h) {

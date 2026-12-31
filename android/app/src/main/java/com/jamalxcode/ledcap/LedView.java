@@ -115,7 +115,7 @@ class LedView extends View {
 
     /** A still picture of the LEDs, for lists. */
     static Bitmap bitmap(byte[] px, int w, int h, int s) {
-        Bitmap b = Bitmap.createBitmap(w * s, h * s, Bitmap.Config.ARGB_8888);
+        Bitmap b = Bitmap.createBitmap(w * s, h * s, Bitmap.Config.RGB_565);
         draw(new Canvas(b), new Paint(Paint.ANTI_ALIAS_FLAG), px, w, h, s);
         return b;
     }

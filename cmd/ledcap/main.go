@@ -87,7 +87,11 @@ type ui struct {
 	savedEmpty  *widget.Label
 	savedBox    fyne.CanvasObject
 	pages       []nav
+	areas       []*area
+	content     *fyne.Container
+	now         nowBar
 	sidebarList *widget.List
+	page        string // title of the page on screen
 	menu        *fyne.MainMenu
 	capItems    map[string]*fyne.MenuItem
 	settingsWin fyne.Window
@@ -113,6 +117,7 @@ func main() {
 		}
 	})
 	u.w.SetMaster()
+	a.Lifecycle().SetOnStarted(u.connect) // looks for the cap right away
 	u.w.ShowAndRun()
 }
 
@@ -134,7 +139,7 @@ func (u *ui) build() {
 	// --- status bar: progress and the last result
 	u.progress = widget.NewProgressBar()
 	u.progress.Hide()
-	u.msg = widget.NewLabel("Close the CoolLED1248 phone app, switch the cap on, then Connect.")
+	u.msg = widget.NewLabel("Switch the cap on and close the CoolLED1248 phone app. LED Cap looks for the cap by itself.")
 	u.msg.Truncation = fyne.TextTruncateEllipsis
 	u.msg.SizeName = theme.SizeNameCaptionText
 	statusBar := container.New(layout.NewCustomPaddedLayout(0, 0, 12, 12),
@@ -172,17 +177,24 @@ func (u *ui) build() {
 	clockP := u.buildClockPage()
 
 	u.pages = []nav{
-		{"Message", theme.DocumentCreateIcon(), message},
-		{"Party", theme.MediaPlayIcon(), partyPage},
-		{"Picture", theme.FileImageIcon(), picPage},
-		{"Draw", theme.ColorChromaticIcon(), drawP},
-		{"Playlist", theme.MediaSkipNextIcon(), playP},
-		{"Countdown", theme.HistoryIcon(), clockP},
-		{"Saved Messages", theme.ListIcon(), savedPage},
-		{"Display", theme.ColorPaletteIcon(), display},
+		{countTitle, theme.HistoryIcon(), clockP},
+		{showsTitle, theme.MediaPlayIcon(), partyPage},
+		{playlistTitle, theme.MediaSkipNextIcon(), playP},
+		{messageTitle, theme.DocumentCreateIcon(), message},
+		{savedTitle, theme.ListIcon(), savedPage},
+		{pictureTitle, theme.FileImageIcon(), picPage},
+		{drawTitle, theme.ColorChromaticIcon(), drawP},
+		{displayTitle, theme.ColorPaletteIcon(), display},
+	}
+	u.areas = []*area{
+		{countTitle, theme.HistoryIcon(), []string{countTitle}, countTitle},
+		{"Shows", theme.MediaPlayIcon(), []string{showsTitle, playlistTitle}, showsTitle},
+		{"Create", theme.DocumentCreateIcon(), []string{messageTitle, savedTitle, pictureTitle, drawTitle}, messageTitle},
+		{displayTitle, theme.ColorPaletteIcon(), []string{displayTitle}, displayTitle},
 	}
 	content := container.NewStack()
-	side, list := u.sidebar(u.pages, content)
+	u.content = content
+	side, list := u.sidebar()
 	u.sidebarList = list
 	split := container.New(sidebarLayout{width: 200}, side, widget.NewSeparator(), content)
 
@@ -191,9 +203,9 @@ func (u *ui) build() {
 
 	u.w.SetContent(container.NewBorder(
 		container.NewVBox(toolbar, widget.NewSeparator()),
-		container.NewVBox(widget.NewSeparator(), statusBar),
+		container.NewVBox(u.buildNowBar(), widget.NewSeparator(), statusBar),
 		nil, nil, split))
-	list.Select(min(max(u.prefs.IntWithFallback("page", 0), 0), len(u.pages)-1))
+	list.Select(0)
 	u.updateModes()
 	u.refreshPreview()
 }
@@ -201,7 +213,7 @@ func (u *ui) build() {
 func (u *ui) buildMessagePage() fyne.CanvasObject {
 	u.text = widget.NewEntry()
 	u.text.SetPlaceHolder("Type your message")
-	u.text.SetText(u.prefs.StringWithFallback("lastText", "HELLO"))
+	u.text.SetText(u.prefs.StringWithFallback("lastText", "HAPPY NEW YEAR 2027"))
 	u.text.OnChanged = func(string) { u.fillWords(); u.refreshPreview() }
 	u.text.OnSubmitted = func(string) { u.send() }
 
@@ -266,7 +278,7 @@ func (u *ui) buildSavedPage() fyne.CanvasObject {
 	u.savedList.OnSelected = func(i widget.ListItemID) {
 		u.useMessage(u.saved[i])
 		u.savedList.UnselectAll()
-		u.showPage(0)
+		u.showPage(messageTitle)
 	}
 	u.savedEmpty = empty
 	u.savedBox = group(container.NewGridWrap(fyne.NewSize(480, 320), u.savedList))
@@ -310,10 +322,25 @@ func (u *ui) buildDisplayPage() fyne.CanvasObject {
 
 func (u *ui) screen(on bool) { u.do(func(c *ble.Cap) error { return c.Power(on) }) }
 
-// showPage selects a sidebar entry.
-func (u *ui) showPage(i int) {
-	if u.sidebarList != nil {
-		u.sidebarList.Select(i)
+// The pages that code refers to by name.
+const (
+	countTitle    = "Count 27"
+	showsTitle    = "New Year Shows"
+	playlistTitle = "Playlist"
+	messageTitle  = "Message"
+	pictureTitle  = "Picture"
+	drawTitle     = "Draw"
+	savedTitle    = "Saved Messages"
+	displayTitle  = "Display"
+)
+
+// showPage opens a page and marks its place in the sidebar.
+func (u *ui) showPage(title string) {
+	for i, a := range u.areas {
+		if slices.Contains(a.pages, title) {
+			u.turnTo(a, title)
+			u.sidebarList.Select(i)
+		}
 	}
 }
 
@@ -473,13 +500,14 @@ func (u *ui) send() {
 	u.prefs.SetInt("height", h)
 	u.prefs.SetInt("width", w)
 	speed := byte(u.speed.Value)
-	u.upload("Message", u.sendBtn, func(prog func(i, n int)) error {
+	u.upload("Message", "Message: "+strings.TrimSpace(u.text.Text), u.sendBtn, func(prog func(i, n int)) error {
 		return c.SendFrame(f, n, mode, w, speed, prog)
 	})
 }
 
 // upload runs one send in the background with the progress bar and a result line.
-func (u *ui) upload(what string, btn *widget.Button, send func(prog func(i, n int)) error) {
+// now is how the bar at the bottom names it, or "" if it leaves the cap dark.
+func (u *ui) upload(what, now string, btn *widget.Button, send func(prog func(i, n int)) error) {
 	btn.Disable()
 	u.progress.SetValue(0)
 	u.progress.Show()
@@ -498,6 +526,7 @@ func (u *ui) upload(what string, btn *widget.Button, send func(prog func(i, n in
 				return
 			}
 			u.msg.SetText(what + " sent ✓")
+			u.setNow(now, "")
 		})
 	}()
 }

@@ -54,8 +54,7 @@ public final class PlayService extends Service {
     @Override public int onStartCommand(Intent i, int flags, int id) {
         Hub hub = Hub.get(this);
         if (i != null && STOP.equals(i.getAction())) {
-            hub.stopPlaying();
-            hub.disarm();
+            hub.stopAll();
         }
         if (!hub.active()) {
             stopSelf();
@@ -73,7 +72,7 @@ public final class PlayService extends Service {
 
     private Notification notification() {
         Hub hub = Hub.get(this);
-        String title = hub.stage.playing() ? "Playlist is playing" : hub.stage.armed() ? "Countdown is set" : "Carrying on…", text = "";
+        String title = hub.stage.playing() ? "Playlist is playing" : hub.stage.armed() ? hub.testing() ? "Testing the countdown" : "Countdown is set" : "Carrying on…", text = "";
         if (hub.stage.playing()) text = hub.stage.title();
         if (hub.stage.armed()) text = (text.isEmpty() ? "" : text + " · ") + "Zero at " + hub.clock(hub.stage.atMillis());
         if (!hub.connected) text = (text.isEmpty() ? "" : text + " · ") + "waiting for the cap";

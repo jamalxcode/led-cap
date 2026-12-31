@@ -68,6 +68,9 @@ final class Hub implements BleCap.Listener {
     private List<BleCap.Found> choices; // caps to choose from, until the user has
     boolean restoring; // bringing back a countdown or playlist after Android ended the app
     private int plays, arms;
+    String now = ""; // what the user put on the cap last, "" when it's stopped
+    int nowShow = -1; // its number if it's a show
+    private String lastWarm = "";
 
     String status = "Not connected";
     boolean connected, connecting, busy;
@@ -82,8 +85,9 @@ final class Hub implements BleCap.Listener {
     String partyInfo;
     Editor editor;
     String drawingName = "";
-    private Bitmap[] thumbs;
-    private int thumbH, thumbW;
+    private Bitmap[][] clips;
+    private int clipH, clipW;
+    private final ExecutorService drawing = Executors.newSingleThreadExecutor(); // so previews don't wait for the tiles
 
     private Hub(Context c) {
         ctx = c;
@@ -115,6 +119,10 @@ final class Hub implements BleCap.Listener {
     private void refresh() { if (ui != null) ui.refresh(); }
 
     private void stageChanged() {
+        String warm = stage.warm();
+        if (stage.playing() || stage.armed() && testing() || !warm.equals(lastWarm) && !warm.isEmpty()) { now = ""; nowShow = -1; } // it replaced what the user sent
+        lastWarm = warm;
+        if (!restoring && !stage.armed() && testing()) testEnded();
         SharedPreferences.Editor e = prefs.edit();
         if (!restoring && !stage.armed()) e.remove("armedAt");
         if (!restoring && !stage.playing()) e.remove("playingAt");
@@ -244,7 +252,7 @@ final class Hub implements BleCap.Listener {
     }
 
     /** Sends something the user picked; that takes over from the playlist. */
-    void send(Upload u, Done done) {
+    void send(String what, int show, Upload u, Done done) {
         Cap c = ble.cap();
         if (c == null || busy) return;
         stage.stop();
@@ -263,6 +271,7 @@ final class Hub implements BleCap.Listener {
             main.post(() -> {
                 busy = false;
                 percent = -1;
+                if (r == null) { now = what; nowShow = show; }
                 done.done(r);
                 refresh();
             });
@@ -270,6 +279,16 @@ final class Hub implements BleCap.Listener {
     }
 
     void message(String m) { if (ui != null) ui.message(m); }
+
+    /** The Stop button of the "on the cap now" bar. It never cancels the countdown for midnight. */
+    void stopNow() {
+        if (stage.armed() && testing()) disarm();
+        else if (stage.playing()) stopPlaying();
+        else {
+            Show dark = Ledcap.blankShow(panelH, panelW);
+            send("", -1, (c, p) -> c.sendShow(dark, 128, p), err -> { if (err != null) message("Couldn't stop: " + err); });
+        }
+    }
 
     int speed() { return prefs.getInt("speed", 128); }
 
@@ -295,18 +314,52 @@ final class Hub implements BleCap.Listener {
 
     void stopPlaying() { plays++; stage.stop(); }
 
-    String afterRef() { return prefs.getString("cdThen", "party:nyfireworks"); }
+    String afterRef() {
+        String ref = prefs.getString("cdThen", "");
+        return ref.isEmpty() || gone(ref) ? "party:nyfireworks" : ref;
+    }
 
-    /** Starts a countdown; style 0 is the plain 10…1, then come the sequences. */
-    void arm(long at, int style, Done done) {
+    /** A show from before 1.9 that the app no longer has. */
+    private static boolean gone(String ref) { return ref.startsWith("party:") && Ledcap.partyIndex(ref.substring(6)) < 0; }
+
+    /** The countdown for midnight becomes another one, also while a test has put it aside. */
+    void restyle(int style) { if (realAt() > 0) prefs.edit().putInt("realStyle", style).apply(); }
+
+    /** Whether the countdown that's running is a test. */
+    boolean testing() { return prefs.getBoolean("armedTest", false); }
+
+    /** When the countdown that a test interrupted is due, or 0. */
+    long realAt() { return prefs.getLong("realAt", 0); }
+
+    /** A test is over: go back to the countdown that was set before it. */
+    private void testEnded() {
+        long at = realAt();
+        prefs.edit().remove("armedTest").remove("realAt").apply();
+        if (at < System.currentTimeMillis() + 6000) return;
+        restoring = true; // keeps the service, which can't be started again from the background
+        arm(at, prefs.getInt("realStyle", 0), false, err -> {
+            restoring = false;
+            stageChanged();
+            message(err != null ? err : "Your countdown for " + clock(at) + " is set again.");
+        });
+    }
+
+    /**
+     * Starts a countdown; style 0 is the plain 10…1, then come the sequences.
+     * A test puts a countdown that's already set aside, and it comes back afterwards.
+     */
+    void arm(long at, int style, boolean test, Done done) {
         int want = ++arms;
         tracks(List.of(afterRef()), (t, err) -> {
             if (want != arms) { done.done(null); return; }
             try {
                 if (err != null) throw new Exception(err);
+                SharedPreferences.Editor e = prefs.edit();
+                if (!test) e.remove("realAt");
+                else if (stage.armed() && !testing()) e.putLong("realAt", stage.atMillis()).putInt("realStyle", prefs.getInt("armedStyle", 0));
                 if (style <= 0 || style > Ledcap.sequenceCount()) stage.arm(at, panelH, panelW, t);
                 else stage.armSequence(style - 1, at, panelH, panelW, t);
-                prefs.edit().putLong("armedAt", at).putInt("armedStyle", style).apply();
+                e.putLong("armedAt", at).putInt("armedStyle", style).putBoolean("armedTest", test).apply();
                 done.done(null);
             } catch (Exception e) {
                 done.done(String.valueOf(e.getMessage()));
@@ -316,12 +369,25 @@ final class Hub implements BleCap.Listener {
 
     void disarm() { arms++; stage.disarm(); }
 
+    /** Stops everything, also a countdown that a test put aside. */
+    void stopAll() {
+        prefs.edit().remove("realAt").apply();
+        stopPlaying();
+        disarm();
+    }
+
     /** Android ended the app while something was running: carry on where it was. */
     private void restore() {
         long now = System.currentTimeMillis(), at = prefs.getLong("armedAt", 0), since = prefs.getLong("playingAt", 0);
+        boolean test = testing() && at > now + 6000;
+        int style = prefs.getInt("armedStyle", 0);
+        if (!test && realAt() > 0) { // closed during a test that's over by now
+            at = realAt();
+            style = prefs.getInt("realStyle", 0);
+        }
         boolean arm = at > now + 6000, play = since > now - 12 * 3600_000L && !playlist().isEmpty();
         if (!arm && !play) {
-            prefs.edit().remove("armedAt").remove("playingAt").apply();
+            prefs.edit().remove("armedAt").remove("playingAt").remove("armedTest").remove("realAt").apply();
             return;
         }
         restoring = true;
@@ -331,7 +397,7 @@ final class Hub implements BleCap.Listener {
             if (err != null) onLog("couldn't carry on: " + err);
             if (--left[0] == 0) { restoring = false; stageChanged(); }
         };
-        if (arm) arm(at, prefs.getInt("armedStyle", 0), one);
+        if (arm) arm(at, style, test, one);
         if (play) play(one);
         if (ctx.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == android.content.pm.PackageManager.PERMISSION_GRANTED) ble.resume();
     }
@@ -448,7 +514,11 @@ final class Hub implements BleCap.Listener {
     }
 
     Set<String> favourites() { return new LinkedHashSet<>(strings("favourites")); }
-    List<String> playlist() { return strings("playlist"); }
+    List<String> playlist() {
+        List<String> l = strings("playlist");
+        l.removeIf(Hub::gone);
+        return l;
+    }
 
     List<String> strings(String key) {
         List<String> l = new ArrayList<>();
@@ -481,7 +551,7 @@ final class Hub implements BleCap.Listener {
         String v = ref.substring(ref.indexOf(':') + 1);
         if (ref.startsWith("party:")) {
             if (Ledcap.partyIndex(v) < 0) return null;
-            return Ledcap.buildParty(v, prefs.getString("partyName", ""), prefs.getString("partyAge", ""), panelH, panelW);
+            return Ledcap.buildParty(v, prefs.getString("partyName", ""), panelH, panelW);
         }
         if (ref.startsWith("msg:")) {
             Message m = Message.parse(v);
@@ -517,26 +587,35 @@ final class Hub implements BleCap.Listener {
 
     String clock(long millis) { return DateFormat.getTimeFormat(ctx).format(new Date(millis)); }
 
-    // ---- show pictures for lists
+    // ---- moving pictures of the shows, for lists
 
-    interface GotThumb { void got(int i, Bitmap b); }
+    interface GotClip { void got(Bitmap[] b); }
 
-    /** Calls back on the main thread, later if the picture isn't ready. */
-    void thumb(int i, GotThumb cb) {
-        if (thumbs == null || thumbH != panelH || thumbW != panelW) {
-            thumbs = new Bitmap[(int) Ledcap.partyCount()];
-            thumbH = panelH;
-            thumbW = panelW;
+    /** Calls back on the main thread, later if the pictures aren't drawn yet. */
+    void clip(int i, GotClip cb) {
+        if (clips == null || clipH != panelH || clipW != panelW) {
+            clips = new Bitmap[(int) Ledcap.partyCount()][];
+            clipH = panelH;
+            clipW = panelW;
         }
-        if (thumbs[i] != null) { cb.got(i, thumbs[i]); return; }
-        Bitmap[] into = thumbs;
+        if (clips[i] != null) { cb.got(clips[i]); return; }
+        Bitmap[][] into = clips;
         int h = panelH, w = panelW;
-        background.execute(() -> {
-            Bitmap b = into[i]; // another list may have asked for it first
-            if (b == null) b = LedView.bitmap(Ledcap.partyThumb(i, h, w), w, h, Math.max(1, Math.min(8, 512 / w)));
-            Bitmap done = b;
+        drawing.execute(() -> {
+            Bitmap[] b = into[i]; // another list may have asked for it first
+            if (b == null) {
+                try {
+                    Show s = Ledcap.partyClip(i, h, w);
+                    b = new Bitmap[(int) s.previewFrames()];
+                    for (int k = 0; k < b.length; k++) b[k] = LedView.bitmap(s.previewPixels(k), w, h, Math.max(1, Math.min(5, 160 / w)));
+                } catch (Exception e) {
+                    onLog("picture: " + e.getMessage());
+                    return;
+                }
+            }
+            Bitmap[] done = b;
             into[i] = done;
-            main.post(() -> cb.got(i, done));
+            main.post(() -> cb.got(done));
         });
     }
 }

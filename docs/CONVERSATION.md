@@ -134,3 +134,12 @@ code plus separate iOS and Google Play QR codes.
 28. **"do a through review of android app for any issues, locking, recovering in case
     of problems, bugs"** Version 1.8.1: crashes, stuck states and slow recovery fixed,
     and a countdown now survives Android closing the app. See DESIGN.md.
+29. **"Publish v1.8.1"** Released.
+30. **"i cant find the countdown animations for the new year that actually countdown, put
+    them under a new tab named count 27 … and a test switch"** A Count 27 tab in both apps
+    with all four countdowns as moving pictures and a Test now switch (version 1.9.0).
+31. **"rearrange the interface, remove the birthday parts, make it jsut new year 2027"** The
+    birthday shows are gone and Count 27 comes first, followed by the New Year shows.
+32. **"make the interface simpler for selection, suggestion 10 changes"** Ten suggestions.
+33. **"Build all ten"**, **"make it fast"** All ten changes in both apps, still 1.9.0.
+34. **"Publish v1.9.0"** Released, with the README links brought up to date.

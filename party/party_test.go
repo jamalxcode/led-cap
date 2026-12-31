@@ -12,8 +12,8 @@ import (
 )
 
 func TestAllShows(t *testing.T) {
-	if b, n := len(For(Birthday)), len(For(NewYear)); b != 45 || n != 50 || len(Presets) != 95 {
-		t.Fatalf("%d birthday and %d New Year shows, want 45 and 50", b, n)
+	if n := len(Presets); n != 50 {
+		t.Fatalf("%d shows, want 50", n)
 	}
 	ids := map[string]bool{}
 	for _, pr := range Presets {
@@ -23,7 +23,7 @@ func TestAllShows(t *testing.T) {
 		ids[pr.ID] = true
 	}
 	for _, size := range [][2]int{{32, 16}, {48, 16}, {64, 16}, {96, 16}, {32, 32}, {64, 32}, {16, 8}} {
-		for _, params := range []Params{{}, {Name: "Sara", Age: "7"}, {Name: "Alexander the Great", Age: "100"}} {
+		for _, params := range []Params{{}, {Name: "Sara"}, {Name: "Alexander the Great"}} {
 			params.W, params.H = size[0], size[1]
 			for _, pr := range Presets {
 				s, err := Build(pr.ID, params)
@@ -64,16 +64,13 @@ func TestAllShows(t *testing.T) {
 	}
 }
 
-// TestSheet writes a contact sheet when PARTY_SHEET is set: of the birthday shows, or New Year with PARTY_OCCASION=1.
+// TestSheet writes a contact sheet when PARTY_SHEET is set.
 func TestSheet(t *testing.T) {
 	out := os.Getenv("PARTY_SHEET")
 	if out == "" {
 		t.Skip("set PARTY_SHEET=file.png")
 	}
-	presets := For(Birthday)
-	if os.Getenv("PARTY_OCCASION") == "1" {
-		presets = For(NewYear)
-	}
+	presets := Presets
 	const W, H, cell, cols = 32, 16, 5, 6
 	frameIdx := []int{0, 2, 5}
 	sheetW := (W*cell + 10) * cols
@@ -84,7 +81,7 @@ func TestSheet(t *testing.T) {
 	}
 	n := 0
 	for _, pr := range presets {
-		s, _ := Build(pr.ID, Params{Name: "Sara", Age: "7", W: W, H: H})
+		s, _ := Build(pr.ID, Params{Name: "Sara", W: W, H: H})
 		fr, _ := s.Preview(W)
 		for _, k := range frameIdx {
 			f := fr[min(k*len(fr)/6, len(fr)-1)]
@@ -119,8 +116,8 @@ func TestFindThumbAndClockCountdown(t *testing.T) {
 	if n := len(Find("  ")); n != len(Presets) {
 		t.Fatalf("empty search found %d", n)
 	}
-	if r := Find("cake BIRTH"); len(r) < 2 {
-		t.Fatalf("cake: %v", r)
+	if r := Find("2027 FIRE"); len(r) != 1 {
+		t.Fatalf("fireworks: %v", r)
 	}
 	if len(Find("zzz")) != 0 {
 		t.Fatal("zzz found something")

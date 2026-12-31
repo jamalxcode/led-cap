@@ -58,7 +58,7 @@ func TestSequencesFitTheClockAndTheCap(t *testing.T) {
 			}
 		}
 	}
-	if n := len(WarmUps()); n != len(warmUps) {
+	if n := len(WarmUps()); n != len(fillers)+len(quietShows) {
 		t.Fatalf("only %d warm-ups exist", n)
 	}
 }

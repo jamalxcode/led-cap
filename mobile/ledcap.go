@@ -198,16 +198,7 @@ func PartyIcon(i int) string { return party.Presets[i].Icon }
 // PartyTitle of show i, for its button.
 func PartyTitle(i int) string { return party.Presets[i].Title }
 
-// PartyOccasions is how many occasions there are; each show belongs to one.
-func PartyOccasions() int { return len(party.Occasions) }
-
-// PartyOccasionName is the name of occasion i.
-func PartyOccasionName(i int) string { return party.Occasions[i] }
-
-// PartyOccasion of show i.
-func PartyOccasion(i int) int { return int(party.Presets[i].Occasion) }
-
-// PartyIsBanner reports whether show i is a scrolling message (uses name and age).
+// PartyIsBanner reports whether show i is a scrolling message.
 func PartyIsBanner(i int) bool { return party.Presets[i].Banner }
 
 // Show is a built party show.
@@ -218,9 +209,9 @@ type Show struct {
 	delays []int
 }
 
-// BuildParty builds show id for the panel, personalised with name and age (both optional).
-func BuildParty(id, name, age string, height, width int) (*Show, error) {
-	s, err := party.Build(id, party.Params{Name: name, Age: age, W: width, H: height})
+// BuildParty builds show id for the panel, with an optional name.
+func BuildParty(id, name string, height, width int) (*Show, error) {
+	s, err := party.Build(id, party.Params{Name: name, W: width, H: height})
 	if err != nil {
 		return nil, err
 	}

@@ -44,6 +44,7 @@ func (u *ui) setCap(c *ble.Cap) {
 	} else {
 		u.stage.SetCap(stage.ForSession(c.Session))
 	}
+	u.syncNow()
 }
 
 func (u *ui) connect() { u.find(false) }
@@ -204,6 +205,7 @@ func (u *ui) disconnect() {
 	u.keep = false
 	c := u.currentCap()
 	u.setCap(nil)
+	u.setNow("", "")
 	if c != nil {
 		c.Close()
 	}

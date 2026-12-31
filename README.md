@@ -9,9 +9,9 @@
 | **Android** (12 or newer) | **[⬇ LEDCap.apk](https://github.com/jamalxcode/led-cap/releases/latest/download/LEDCap.apk)** |
 | **Mac** (macOS 13 or newer, Apple Silicon or Intel) | **[⬇ LEDCap-mac.zip](https://github.com/jamalxcode/led-cap/releases/latest/download/LEDCap-mac.zip)** |
 
-These links always give you the newest release (now 1.8.1; direct links:
-[APK](https://github.com/jamalxcode/led-cap/releases/download/v1.8.1/LEDCap.apk),
-[Mac](https://github.com/jamalxcode/led-cap/releases/download/v1.8.1/LEDCap-mac.zip)). Older versions are on the
+These links always give you the newest release (now 1.9.0; direct links:
+[APK](https://github.com/jamalxcode/led-cap/releases/download/v1.9.0/LEDCap.apk),
+[Mac](https://github.com/jamalxcode/led-cap/releases/download/v1.9.0/LEDCap-mac.zip)). Older versions are on the
 [Releases](https://github.com/jamalxcode/led-cap/releases) page. Once installed,
 both apps can update themselves (see [Updating](#updating)).
 
@@ -23,7 +23,7 @@ text goes from your Mac or Android phone straight to the cap over Bluetooth. No 
 page, no web server, no cloud. Both apps go online only when you tap **Check for
 updates**.
 
-![The Mac app: a sidebar with eight pages, and the message page with a live LED preview](docs/screenshot.jpg)
+![The Mac app: the Shows page with groups and moving pictures, and the bar with what is on the cap](docs/screenshot.jpg)
 
 ## Install
 
@@ -49,8 +49,8 @@ cap is free to connect.
   what's new; **Update and restart** downloads it, checks it, replaces the app
   and reopens it. You only need the Gatekeeper step above once: updates
   installed this way open straight away.
-- **Android:** tap **⋮ → Check for updates** (or **Check for updates** on the
-  **Settings** tab). If there's a newer release, tap **Update**. The first time, Android
+- **Android:** tap **⋮ → Check for updates** (or **Check for updates** in
+  **Settings**). If there's a newer release, tap **Update**. The first time, Android
   asks you to allow LED Cap to install apps ("Allow from this source"). Then
   Android's installer asks you to confirm and updates the app. Updating works
   from 1.3.0 on; older Android versions need the APK above once.
@@ -78,21 +78,25 @@ Security → Bluetooth.
   different colour per word. The preview moves the way the cap will. Saved
   messages keep their colours, effect and font. Choosing a colour for **All words**
   clears the colours of single words.
-- **Party**: 95 one-tap shows with pictures, a search box, and favourites (tap the
-  star).
+- **Shows**: 50 one-tap New Year shows with moving pictures. **Best** has six to start
+  with, and the other buttons sort them: Countdown, Fireworks, 2027, Fun and Messages.
+  Your favourites (tap the star) come first. The magnifying glass searches them all.
 - **Picture**: PNG, JPEG and animated GIF.
 - **Draw**: a pixel editor with pen, eraser, fill, undo and up to 32 animation
   frames. Drawings are saved in the app.
 - **Playlist**: shows, saved messages and drawings that change by themselves every
   10 seconds to 5 minutes, in order or shuffled. Sending something yourself
   stops it.
-- **Countdown**: 10, 9, 8 … on the cap, timed so that it reaches zero at midnight or
-  any time you set, followed by a show you choose. Pick a style: just the last ten
+- **Count 27**: 10, 9, 8 … on the cap, timed so that it reaches zero at midnight or
+  any time you set, followed by a show you choose. Tap one: just the last ten
   seconds, or a two-minute New Year sequence (**Times Square**, **Goodbye 2026** or
   **DJ drop**) that starts at 23:59, shows 2027 at 00:00 and celebrates until 00:01.
-  Until a sequence starts, other party shows take turns. **Try It Now** rehearses it.
+  Until a sequence starts, other shows take turns. The **▶** on each
+  countdown tests it right away.
+- **On the cap now**: a bar at the bottom says what the cap is showing, with **Stop**
+  and **Next**. It never cancels the countdown for midnight.
 
-**Connection:** the app remembers your cap. With several caps nearby it asks which
+**Connection:** the app looks for your cap when it opens, and remembers it. With several caps nearby it asks which
 is yours (**Choose Cap…** asks again). If the cap goes out of range or stops
 answering, the app reconnects by itself, and a playlist or countdown carries on.
 Only effects known to work on your kind of cap are offered.
@@ -110,86 +114,21 @@ From 1.8.1, they also carry on if Android closes the app.
 These are shortened previews. On the cap a sequence runs from 23:59:00 to 00:01:00 by your
 Mac's or phone's clock, with 2027 at 00:00:00:
 
-1. Connect the cap and open **Countdown** (on Android it's on the **Playlist** tab).
-2. Choose a **Style** and press **Try It Now** to rehearse: it reaches 2027 in 75 seconds.
-3. Set the time to **Midnight** and press **Start Countdown**. Keep the app open and near
-   the cap. Party shows, or your own playlist, play until 23:59.
+1. Switch the cap on and open the app. It connects and shows **Count 27**.
+2. Press **▶** on a countdown to test it: it reaches 2027 in 75 seconds. A countdown you
+   already set comes back when the test ends.
+3. Tap the countdown you want and press **Start for midnight**. Keep the app open and near
+   the cap. Other shows, or your own playlist, play until 23:59. **More** has another time
+   and the show that follows.
 
 The sequences need an iLed cap. Their timing is tested against a simulated cap, not yet a
 real one, so rehearse before the big moment.
-
-## Birthday party
-
-![Every party show on a 32×16 cap, three moments each](docs/party.png)
-
-The **Party** page has 45 ready-made birthday shows, and 50 for New Year (below).
-Pick the occasion at the top. Tap one and it's on the cap,
-or tap **Surprise me** for a random one. Fill in a name and an age (both optional)
-and the scrolling messages use them. Everything is drawn in the app for your
-cap's screen size: pixel art, animations, no downloads.
-
-Animations:
-
-1. **Birthday cake**: three candles with flickering flames, plus sparkles
-2. **Blow out the candles**: flames flicker, go out in smoke, then "YAY!" with confetti
-3. **Balloons**: colourful balloons float up and sway
-4. **Confetti**: falling coloured confetti
-5. **Fireworks**: rockets launch and burst
-6. **Surprise gift**: a box wobbles, the lid pops and a heart rises out
-7. **Heartbeat**: a beating heart
-8. **Age in lights**: the age in big rainbow digits with twinkles
-9. **Countdown 5…1**: big numbers, then fireworks
-10. **Rainbow waves**: moving rainbow stripes
-11. **Party popper**: the popper bursts streamers across the screen
-12. **Starry night**: twinkling stars and a shooting star
-13. **Disco floor**: colour tiles that change to the beat
-14. **Winking smiley**: a smiley that winks, then grins
-15. **Cupcake**: a cupcake with a candle and colour-changing sprinkles
-16. **Dance bars**: a bouncing equaliser
-17. **Happy Birthday card**: "HAPPY / BIRTHDAY" on two lines with chasing lights
-
-Scrolling messages:
-
-18. **Happy Birthday + name**: cake, "HAPPY BIRTHDAY SARA!" in rainbow, cake
-19. **Name is age!**: balloons and "SARA IS 7!" (or "I'M 7 TODAY!")
-20. **Make a wish**: stars and sparkles
-21. **Let's party!**: party poppers and confetti
-22. **Hip hip hooray!**
-23. **Birthday royalty**: crowns and "ALL HAIL SARA!"
-24. **Cake time!**: cupcakes
-25. **Thanks for coming**: hearts, for the end of the party
-
-Added in 1.5, more animations:
-
-26. **Piñata**: a striped piñata swings, gets hit and bursts into candy
-27. **Age candles**: one flickering candle per year on a sprinkled cake (as many as fit)
-28. **Bubbles**: bubbles float up, wobble and pop
-29. **Party hat**: a bouncing striped hat with a pompom
-30. **Sparklers**: sparklers fizzing with flying sparks
-31. **Raining presents**: little gifts falling from the sky
-32. **Party lights**: two strings of chasing coloured bulbs
-33. **Spotlight on name**: a spotlight sweeps across the name, then it lights up in rainbow
-34. **Ice cream stack**: two scoops and a cherry drop onto a cone
-35. **Balloon pop**: a balloon inflates and pops into confetti and "POP!"
-36. **Raining hearts**: falling hearts
-37. **Rocket ride**: a rocket zooms through the stars
-38. **Name in lights**: the name inside a border of chasing marquee bulbs
-
-And more scrolling messages:
-
-39. **Best day ever!**
-40. **Level up!**: "LEVEL UP! AGE 7 UNLOCKED!"
-41. **Another year of awesome**: "ANOTHER YEAR OF AWESOME SARA!"
-42. **Make some noise!**: with music notes
-43. **Happy Birthday in 5 languages**: English, Spanish, French, German, Italian
-44. **Party crew**: "SARA'S PARTY CREW!"
-45. **Keep calm and eat cake**
 
 ## New Year 2027
 
 ![Every New Year show on a 32×16 cap, three moments each](docs/newyear.png)
 
-On the **Party** page pick **New Year 2027**. Animations:
+On the **Shows** page. Animations:
 
 1. **Countdown 10…1**: one number a second, then 2027
 2. **2026 rolls to 2027**: the 6 rolls over to a 7
@@ -249,14 +188,14 @@ Added in 1.7, more animations:
 50. **Two hearts meet**: two hearts join into one
 
 This countdown isn't tied to the clock: it starts when the upload finishes, and the
-cap repeats it. For one that is, use the **Countdown** page. For
+cap repeats it. For one that is, use the **Count 27** page. For
 next year, change `oldYear` and `newYear` in `party/newyear.go`.
 
 The Speed slider sets how fast messages scroll.
 
 ## Android
 
-![The Android app: the Message, Party, Draw and Playlist pages](docs/android.png)
+![The Android app: Count 27, Shows, Shows in dark mode, and Draw](docs/android.png)
 
 The Android app uses the same Go core, compiled with `gomobile`. A small Java shell
 does phone Bluetooth and draws text with Android's own fonts, so emoji and every
@@ -283,10 +222,10 @@ On the phone:
 The app follows Material 3: it takes its colours from your wallpaper (Material
 You) and follows the phone's light or dark mode.
 
-- The bottom bar switches between **Message**, **Party**, **Picture** (photos and
-  drawing), **Playlist** (with the countdown) and **Settings**.
-- The round button at the bottom right does the page's main job: **Connect**
-  until the cap is connected, then **Send** (or **Surprise me** on the Party tab, **Play** on the Playlist tab).
+- The bottom bar switches between **Count 27**, **Shows** (with your playlist) and
+  **Create** (message, picture and drawing). **Settings** is the gear at the top.
+- The round button at the bottom right does the page's main job: **Surprise me**,
+  **Play**, or **Send** (**Connect** until the cap is connected).
   The first connect asks for the "Nearby devices" permission once. Starting a playlist or countdown asks to show
   notifications: the notification keeps it running with the screen off and has a
   **Stop** button.
@@ -297,15 +236,16 @@ You) and follows the phone's light or dark mode.
 
 ## Use (Mac)
 
-The app is laid out like other Mac apps: a sidebar with **Message**, **Party**,
-**Picture**, **Draw**, **Playlist**, **Countdown**, **Saved Messages** and **Display**, a
+The app is laid out like other Mac apps: a sidebar with **Count 27**, **Shows** (with
+the playlist), **Create** (message, saved messages, picture and draw) and **Display**, a
 toolbar with the connection status and **Connect** button, and the usual menus. It uses
 the system font and follows your accent colour and light or dark mode.
 
 1. Switch the cap on and **fully close the CoolLED1248 phone app**. The cap accepts
    only one Bluetooth connection at a time.
-2. Click **Connect** (⌘K). The app finds the cap and reads its panel size.
-3. Type a message. Pick a colour (or rainbow) and an effect. The preview shows exactly
+2. The app finds the cap when it opens and reads its panel size. **Connect** (⌘K) looks
+   again.
+3. On **Create** type a message. Pick a colour (or rainbow) and an effect. The preview shows exactly
    which LEDs will light.
 4. Click **Send to Cap**, or press Return or ⌘↩.
 5. **Pictures:** on the **Picture** page click **Choose…** (or File → Open
@@ -317,7 +257,7 @@ the system font and follows your accent colour and light or dark mode.
    Characters the built-in font doesn't have are drawn with macOS's own fonts, so
    emoji show in their real colours and Arabic text is shaped correctly.
 7. The **Display** page has brightness, speed and screen on/off (also in the **Cap**
-   menu). **Save Message** (⌘S) keeps a message on the **Saved Messages** page,
+   menu). **Save Message** (⌘S) keeps a message under **Create → Saved**,
    stored only on this Mac in the app's preferences.
 8. **Settings…** (⌘,) has the panel size, the protocol and updates. ⌘1–⌘8 switch
    pages.
@@ -353,7 +293,7 @@ and you can change it in Settings.
 | `session/` | The conversation with a cap: reply framing, uploads with acks, both dialects. Shared by Mac and Android; tested against a simulated cap. |
 | `ble/` | Mac Bluetooth: scan and connect, using `tinygo.org/x/bluetooth` (CoreBluetooth). |
 | `update/` | Mac Check for Updates: reads the latest GitHub release, verifies and installs the Mac app. (Android: `android/…/Updater.java`.) |
-| `party/` | The 45 birthday and 50 New Year shows and the midnight sequences: pixel art, a 3×5 font, animations and banners. |
+| `party/` | The 50 New Year shows and the midnight sequences: pixel art, a 3×5 font, animations and banners. |
 | `stage/` | Runs the playlist, countdown and midnight sequences against the clock. |
 | `art/`, `message/` | Saved drawings and the pixel editor's logic; saved messages. |
 | `mobile/` | Go API for the Android app (`gomobile bind`). |
